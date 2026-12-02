@@ -1,10 +1,11 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Long Hold Auto Clash, SpamBurst 4, SpamStep 40)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Main + Enemy Lock when clashing Tab)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
+local Lighting = game:GetService("Lighting")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -32,6 +33,7 @@ local Window = Rayfield:CreateWindow({
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
 
 -- Pengaturan Auto Parry
 local isEnabled = true
@@ -57,6 +59,17 @@ local MANUAL_SPAM_INTERVAL = 0.001
 local isManualSpamGuiVisible = false
 local isManualSpamActive = false
 
+-- Pengaturan Tab Enemy Lock when clashing (ESP Jarak Biru + Auto Look Clash Enemy + Visual Ring Radius)
+local isBallEspEnabled = true
+local isAutoLookClashEnabled = false
+local autoLookSmoothness = 0.45
+local isRadiusRingsEnabled = false
+
+-- Pengaturan FPS Booster
+local isFpsBoosterEnabled = false
+local fpsBoosterApplied = false
+local savedShadows = nil
+
 -- State tracking
 local isClashLockedOn = false
 local hasParriedThisTurn = false
@@ -67,6 +80,7 @@ local lastClashTick = 0
 local lastManualSpamTick = 0
 local lastEnemyCheckTick = 0
 local lastBallSearchTick = 0
+local lastEspUpdateTick = 0
 local cachedBallPart = nil
 local cachedEnemyChar = nil
 local cachedEnemyHum = nil
@@ -84,6 +98,126 @@ local touchIdCounter = 700
 
 local touchTapEvent = nil
 local lastTouchTapSearchTick = 0
+
+-- Elemen ESP Jarak Bola (Hanya angka warna biru, ukuran sedang-agak besar)
+local ballEspGui = Instance.new("BillboardGui")
+ballEspGui.Name = "PhantomBallDistanceEsp"
+ballEspGui.AlwaysOnTop = true
+ballEspGui.Size = UDim2.fromOffset(110, 34)
+ballEspGui.StudsOffset = Vector3.new(0, 2.2, 0)
+ballEspGui.MaxDistance = 300
+ballEspGui.Enabled = false
+ballEspGui.Parent = playerGui
+
+local ballEspLabel = Instance.new("TextLabel")
+ballEspLabel.Name = "DistanceNumber"
+ballEspLabel.Size = UDim2.fromScale(1, 1)
+ballEspLabel.BackgroundTransparency = 1
+ballEspLabel.Text = ""
+ballEspLabel.TextColor3 = Color3.fromRGB(70, 165, 255)
+ballEspLabel.TextStrokeColor3 = Color3.fromRGB(8, 22, 48)
+ballEspLabel.TextStrokeTransparency = 0.2
+ballEspLabel.TextSize = 22
+ballEspLabel.Font = Enum.Font.GothamBlack
+ballEspLabel.Parent = ballEspGui
+
+-- Visual Ring Radius Parry & Clash (Ringan, tanpa part fisik berat)
+local existingRingFolder = Workspace:FindFirstChild("PhantomBallRadiusRings")
+if existingRingFolder then
+	existingRingFolder:Destroy()
+end
+
+local ringFolder = Instance.new("Folder")
+ringFolder.Name = "PhantomBallRadiusRings"
+ringFolder.Parent = Workspace
+
+local function createRadiusRing(name, color3)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = color3
+	part.Transparency = 1
+	part.Size = Vector3.new(0.15, 0.15, 0.15)
+	part.Parent = ringFolder
+
+	local mesh = Instance.new("CylinderMesh")
+	mesh.Scale = Vector3.new(1, 0.08, 1)
+	mesh.Parent = part
+
+	return part
+end
+
+local parryRingPart = createRadiusRing("ParryRadiusRing", Color3.fromRGB(70, 175, 255))
+local clashRingPart = createRadiusRing("ClashRadiusRing", Color3.fromRGB(255, 110, 50))
+
+local function hideRadiusRings()
+	parryRingPart.Transparency = 1
+	clashRingPart.Transparency = 1
+end
+
+local function updateRadiusRings(root, rootPos)
+	if not isRadiusRingsEnabled or not root or not root.Parent then
+		hideRadiusRings()
+		return
+	end
+
+	local floorY = rootPos.Y - 2.6
+	local parryDiam = math.max((BASE_PARRY_DIST + (smoothBallSpeed * SPEED_LEAD_FACTOR)) * 2, 4)
+	local clashDiam = math.max(CLASH_BALL_TRIGGER_DIST * 2, 4)
+
+	parryRingPart.Size = Vector3.new(parryDiam, 0.08, parryDiam)
+	parryRingPart.CFrame = CFrame.new(rootPos.X, floorY, rootPos.Z)
+	parryRingPart.Transparency = 0.72
+
+	clashRingPart.Size = Vector3.new(clashDiam, 0.08, clashDiam)
+	clashRingPart.CFrame = CFrame.new(rootPos.X, floorY - 0.03, rootPos.Z)
+	clashRingPart.Transparency = isClashLockedOn and 0.55 or 0.80
+end
+
+local function applyFpsBooster(enable)
+	if enable and not fpsBoosterApplied then
+		fpsBoosterApplied = true
+		pcall(function()
+			savedShadows = Lighting.GlobalShadows
+			Lighting.GlobalShadows = false
+		end)
+		pcall(function()
+			for _, obj in ipairs(Lighting:GetChildren()) do
+				if obj:IsA("PostEffect") or obj:IsA("Atmosphere") then
+					obj.Enabled = false
+				end
+			end
+		end)
+		pcall(function()
+			for _, obj in ipairs(Workspace:GetDescendants()) do
+				if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+					obj.Enabled = false
+				elseif obj:IsA("BasePart") then
+					obj.CastShadow = false
+				end
+			end
+		end)
+	elseif not enable and fpsBoosterApplied then
+		fpsBoosterApplied = false
+		pcall(function()
+			if savedShadows ~= nil then
+				Lighting.GlobalShadows = savedShadows
+			end
+		end)
+		pcall(function()
+			for _, obj in ipairs(Lighting:GetChildren()) do
+				if obj:IsA("PostEffect") or obj:IsA("Atmosphere") then
+					obj.Enabled = true
+				end
+			end
+		end)
+	end
+end
 
 local function clearClashLock()
 	isClashLockedOn = false
@@ -237,6 +371,57 @@ local function isBallHeadingTowardMe(ballPos, ballVel, rootPos, prevDistance, cu
 	end
 
 	return false
+end
+
+-- Auto Look Clash Enemy: hanya aktif saat clash berlangsung dan berhenti begitu clash selesai/lawan mati/kabur
+local function updateAutoLookClashEnemy(root, rootPos, enemyChar, enemyHum)
+	if not isAutoLookClashEnabled or not root or not root.Parent then
+		return
+	end
+	if not enemyChar or not enemyChar.Parent or not enemyHum or enemyHum.Health <= 0 then
+		return
+	end
+
+	local eRoot = enemyChar:FindFirstChild("HumanoidRootPart")
+	if not eRoot then
+		return
+	end
+
+	local ePos = eRoot.Position
+	if (ePos - rootPos).Magnitude > CLASH_LOCKED_ENEMY_MAX_DIST then
+		return
+	end
+
+	local flatTarget = Vector3.new(ePos.X, rootPos.Y, ePos.Z)
+	if (flatTarget - rootPos).Magnitude <= 0.15 then
+		return
+	end
+
+	local currentCF = root.CFrame
+	local targetCF = CFrame.lookAt(rootPos, flatTarget)
+	local alpha = math.clamp(autoLookSmoothness, 0.05, 1.0)
+	pcall(function()
+		root.CFrame = currentCF:Lerp(targetCF, alpha)
+	end)
+end
+
+-- Update ESP angka jarak bola berwarna biru
+local function updateBallEsp(ball, dist, now)
+	if not isBallEspEnabled or not ball or not ball.Parent or dist == math.huge then
+		ballEspGui.Enabled = false
+		ballEspGui.Adornee = nil
+		return
+	end
+
+	if ballEspGui.Adornee ~= ball then
+		ballEspGui.Adornee = ball
+	end
+	ballEspGui.Enabled = true
+
+	if (now - lastEspUpdateTick) >= 0.04 then
+		lastEspUpdateTick = now
+		ballEspLabel.Text = tostring(math.floor(dist + 0.5))
+	end
 end
 
 -- GUI Tombol Bulat 100x100 Auto Spam Manual (Muncul saat Button Auto Spam GUI ditekan)
@@ -442,6 +627,18 @@ MainTab:CreateSlider({
 	end
 })
 
+MainTab:CreateSection("FPS & Controls")
+
+MainTab:CreateToggle({
+	Name = "FPS Booster",
+	CurrentValue = isFpsBoosterEnabled,
+	Flag = "FpsBoosterToggle",
+	Callback = function(Value)
+		isFpsBoosterEnabled = Value
+		applyFpsBooster(Value)
+	end
+})
+
 MainTab:CreateButton({
 	Name = "Auto Spam GUI",
 	Callback = function()
@@ -450,6 +647,69 @@ MainTab:CreateButton({
 			isManualSpamActive = false
 		end
 		refreshManualSpamUI()
+	end
+})
+
+-- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield
+ClashLookTab:CreateSection("Clash Look")
+
+ClashLookTab:CreateToggle({
+	Name = "Auto Look Enemy (Clash Only)",
+	CurrentValue = isAutoLookClashEnabled,
+	Flag = "AutoLookClashEnemyToggle",
+	Callback = function(Value)
+		isAutoLookClashEnabled = Value
+	end
+})
+
+ClashLookTab:CreateSlider({
+	Name = "Auto Look Smoothness",
+	Range = {0.10, 1.00},
+	Increment = 0.05,
+	Suffix = "",
+	CurrentValue = autoLookSmoothness,
+	Flag = "AutoLookSmoothnessSlider",
+	Callback = function(Value)
+		autoLookSmoothness = Value
+	end
+})
+
+ClashLookTab:CreateSection("ESP Ball & Radius Rings")
+
+ClashLookTab:CreateToggle({
+	Name = "ESP Ball Distance (Blue)",
+	CurrentValue = isBallEspEnabled,
+	Flag = "BallDistanceEspToggle",
+	Callback = function(Value)
+		isBallEspEnabled = Value
+		if not Value then
+			ballEspGui.Enabled = false
+			ballEspGui.Adornee = nil
+		end
+	end
+})
+
+ClashLookTab:CreateSlider({
+	Name = "ESP Text Size",
+	Range = {16, 32},
+	Increment = 1,
+	Suffix = " px",
+	CurrentValue = ballEspLabel.TextSize,
+	Flag = "BallEspSizeSlider",
+	Callback = function(Value)
+		ballEspLabel.TextSize = Value
+	end
+})
+
+ClashLookTab:CreateToggle({
+	Name = "Visual Ring Radius (Parry & Clash)",
+	CurrentValue = isRadiusRingsEnabled,
+	Flag = "VisualRadiusRingsToggle",
+	Callback = function(Value)
+		isRadiusRingsEnabled = Value
+		if not Value then
+			hideRadiusRings()
+		end
 	end
 })
 
@@ -539,7 +799,11 @@ local function findGameBall(now)
 end
 
 RunService.Heartbeat:Connect(function()
-	if not isEnabled and not isClashEnabled and not isManualSpamActive then
+	local now = os.clock()
+
+	if not isEnabled and not isClashEnabled and not isManualSpamActive and not isBallEspEnabled and not isRadiusRingsEnabled then
+		updateBallEsp(nil, math.huge, now)
+		hideRadiusRings()
 		return
 	end
 
@@ -551,6 +815,8 @@ RunService.Heartbeat:Connect(function()
 		isManualSpamActive = false
 		refreshManualSpamUI()
 		resetAllTracking()
+		updateBallEsp(nil, math.huge, now)
+		hideRadiusRings()
 		return
 	end
 
@@ -559,14 +825,28 @@ RunService.Heartbeat:Connect(function()
 		isManualSpamActive = false
 		refreshManualSpamUI()
 		resetAllTracking()
+		if isFpsBoosterEnabled then
+			fpsBoosterApplied = false
+			applyFpsBooster(true)
+		end
 	end
 
-	local now = os.clock()
 	local rootPos = root.Position
 	local absPos = spamCircleBtn.AbsolutePosition
 	local absSize = spamCircleBtn.AbsoluteSize
 	local tapX = absPos.X + (absSize.X * 0.5)
 	local tapY = absPos.Y + (absSize.Y * 0.5)
+
+	local ball = findGameBall(now)
+	local ballExists = (ball ~= nil and ball.Parent ~= nil)
+	local ballPos = ballExists and ball.Position or nil
+	local vel = Vector3.zero
+	local dist = ballExists and (rootPos - ballPos).Magnitude or math.huge
+	local movingToward = false
+	local dynamicDist = BASE_PARRY_DIST
+
+	updateBallEsp(ball, dist, now)
+	updateRadiusRings(root, rootPos)
 
 	if isManualSpamActive then
 		if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
@@ -575,14 +855,6 @@ RunService.Heartbeat:Connect(function()
 		end
 		return
 	end
-
-	local ball = findGameBall(now)
-	local ballExists = (ball ~= nil and ball.Parent ~= nil)
-	local ballPos = ballExists and ball.Position or nil
-	local vel = Vector3.zero
-	local dist = math.huge
-	local movingToward = false
-	local dynamicDist = BASE_PARRY_DIST
 
 	if ballExists then
 		local ballRespawned = (ball ~= lastBallRef)
@@ -661,6 +933,7 @@ RunService.Heartbeat:Connect(function()
 			and (now < clashHoldUntil)
 
 		if activeClash then
+			updateAutoLookClashEnemy(root, rootPos, lockedEnemyChar, lockedEnemyHum)
 			if (now - lastClashTick) >= CLASH_COOLDOWN then
 				lastClashTick = now
 				triggerClashStep(now)
