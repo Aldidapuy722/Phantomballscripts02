@@ -13,9 +13,9 @@ local playerGui = player:WaitForChild("PlayerGui")
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
-	Name = "Phantom Ball | Auto System",
+	Name = "Phantom Ball Menu",
 	LoadingTitle = "Phantom Ball Automation",
-	LoadingSubtitle = "Low FPS Optimized (10-20 FPS)",
+	LoadingSubtitle = "Thanks Using My Script",
 	ConfigurationSaving = {
 		Enabled = false
 	},
@@ -25,7 +25,7 @@ local Window = Rayfield:CreateWindow({
 		Subtitle = "Enter Key to Continue",
 		Note = "Key: Atomic01",
 		FileName = "PhantomBallAtomicKey",
-		SaveKey = true,
+		SaveKey = false,
 		GrabKeyFromSite = false,
 		Key = {"Atomic01"}
 	}
