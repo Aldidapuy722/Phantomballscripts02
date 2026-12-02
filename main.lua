@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield Gen 2 UI - Key: Atomic01, Main + Enemy Lock when clashing Tab)
+-- LocalScript: Phantom Ball (Latest Rayfield Gen 2 - Key: Atomic01, Quick Hide Removed)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -10,9 +10,8 @@ local Lighting = game:GetService("Lighting")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Muat Rayfield Gen 2 UI dengan aman
-local RayfieldSource = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
-local Rayfield = type(RayfieldSource) == "table" and RayfieldSource or (type(RayfieldSource) == "function" and RayfieldSource()) or RayfieldSource
+-- Muat Rayfield Gen 2 versi terbaru dari loader resmi Sirius
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
 	Name = "Phantom Ball Menu",
@@ -66,10 +65,6 @@ local isAutoLookClashEnabled = false
 local autoLookSmoothness = 0.65
 local isParryRingEnabled = false
 local isTargetLockIndicatorEnabled = true
-
--- Pengaturan Quick Hide Menu Rayfield Gen 2
-local isQuickHideVisible = true
-local isRayfieldHidden = false
 
 -- Pengaturan FPS Booster
 local isFpsBoosterEnabled = false
@@ -430,7 +425,7 @@ local function updateBallEsp(ball, dist, now)
 	end
 end
 
--- GUI Overlay: Tombol Bulat 100x100 Auto Spam Manual + Tombol Quick Hide Menu Rayfield Gen 2
+-- GUI Tombol Bulat 100x100 Auto Spam Manual
 local existingGui = playerGui:FindFirstChild("PhantomBallManualSpamGui")
 if existingGui then
 	existingGui:Destroy()
@@ -467,57 +462,6 @@ local circleStroke = Instance.new("UIStroke")
 circleStroke.Color = Color3.fromRGB(255, 120, 120)
 circleStroke.Thickness = 3
 circleStroke.Parent = spamCircleBtn
-
-local quickHideBtn = Instance.new("TextButton")
-quickHideBtn.Name = "QuickHideMenuBtn"
-quickHideBtn.Size = UDim2.fromOffset(86, 32)
-quickHideBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-quickHideBtn.Position = UDim2.fromScale(0.50, 0.13)
-quickHideBtn.BackgroundColor3 = Color3.fromRGB(26, 32, 46)
-quickHideBtn.BackgroundTransparency = 0.12
-quickHideBtn.Text = "HIDE UI"
-quickHideBtn.TextColor3 = Color3.fromRGB(220, 238, 255)
-quickHideBtn.TextSize = 12
-quickHideBtn.Font = Enum.Font.GothamBold
-quickHideBtn.AutoButtonColor = false
-quickHideBtn.Visible = isQuickHideVisible
-quickHideBtn.ZIndex = 15
-quickHideBtn.Parent = screenGui
-
-local quickHideCorner = Instance.new("UICorner")
-quickHideCorner.CornerRadius = UDim.new(0, 8)
-quickHideCorner.Parent = quickHideBtn
-
-local quickHideStroke = Instance.new("UIStroke")
-quickHideStroke.Color = Color3.fromRGB(70, 165, 255)
-quickHideStroke.Thickness = 1.5
-quickHideStroke.Parent = quickHideBtn
-
-local function setRayfieldVisibility(hidden)
-	isRayfieldHidden = hidden
-	for _, gui in ipairs(playerGui:GetChildren()) do
-		if gui ~= screenGui and gui ~= ballEspGui and gui:IsA("ScreenGui") and gui.Name ~= "TouchGui" then
-			local nameLower = string.lower(gui.Name)
-			local isLikelyUiLib = string.find(nameLower, "rayfield")
-				or string.find(nameLower, "sirius")
-				or string.find(nameLower, "gen2")
-				or (gui.DisplayOrder >= 5 and gui.DisplayOrder < 60)
-
-			if isLikelyUiLib then
-				gui.Enabled = not hidden
-			end
-		end
-	end
-	if hidden then
-		quickHideBtn.Text = "SHOW UI"
-		quickHideBtn.BackgroundColor3 = Color3.fromRGB(24, 92, 52)
-		quickHideStroke.Color = Color3.fromRGB(85, 210, 125)
-	else
-		quickHideBtn.Text = "HIDE UI"
-		quickHideBtn.BackgroundColor3 = Color3.fromRGB(26, 32, 46)
-		quickHideStroke.Color = Color3.fromRGB(70, 165, 255)
-	end
-end
 
 local function refreshManualSpamUI()
 	spamCircleBtn.Visible = isManualSpamGuiVisible
@@ -591,10 +535,6 @@ end
 makeDraggableAndClickable(spamCircleBtn, spamCircleBtn, function()
 	isManualSpamActive = not isManualSpamActive
 	refreshManualSpamUI()
-end)
-
-makeDraggableAndClickable(quickHideBtn, quickHideBtn, function()
-	setRayfieldVisibility(not isRayfieldHidden)
 end)
 
 -- Kontrol di Tab Main Rayfield Gen 2
@@ -697,19 +637,6 @@ MainTab:CreateToggle({
 	Callback = function(Value)
 		isFpsBoosterEnabled = Value
 		applyFpsBooster(Value)
-	end
-})
-
-MainTab:CreateToggle({
-	Name = "Quick Hide Button",
-	CurrentValue = isQuickHideVisible,
-	Flag = "QuickHideButtonToggle",
-	Callback = function(Value)
-		isQuickHideVisible = Value
-		quickHideBtn.Visible = Value
-		if not Value and isRayfieldHidden then
-			setRayfieldVisibility(false)
-		end
 	end
 })
 
