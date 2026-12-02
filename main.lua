@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBall Priority, Blue Distance ESP, Auto Parry Ring Only, Body + Camera Enemy Lock when clashing)
+-- LocalScript: Phantom Ball (Rayfield Gen 2 UI - Key: Atomic01, Main + Enemy Lock when clashing Tab)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -10,8 +10,9 @@ local Lighting = game:GetService("Lighting")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Muat Rayfield UI dengan aman
-local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+-- Muat Rayfield Gen 2 UI dengan aman
+local RayfieldSource = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+local Rayfield = type(RayfieldSource) == "table" and RayfieldSource or (type(RayfieldSource) == "function" and RayfieldSource()) or RayfieldSource
 
 local Window = Rayfield:CreateWindow({
 	Name = "Phantom Ball Menu",
@@ -64,6 +65,11 @@ local isBallEspEnabled = true
 local isAutoLookClashEnabled = false
 local autoLookSmoothness = 0.65
 local isParryRingEnabled = false
+local isTargetLockIndicatorEnabled = true
+
+-- Pengaturan Quick Hide Menu Rayfield Gen 2
+local isQuickHideVisible = true
+local isRayfieldHidden = false
 
 -- Pengaturan FPS Booster
 local isFpsBoosterEnabled = false
@@ -121,6 +127,36 @@ ballEspLabel.TextStrokeTransparency = 0.15
 ballEspLabel.TextSize = 24
 ballEspLabel.Font = Enum.Font.GothamBlack
 ballEspLabel.Parent = ballEspGui
+
+-- Target Lock Indicator (Highlight ringan pada lawan yang sedang dikunci saat clash)
+local targetHighlight = Instance.new("Highlight")
+targetHighlight.Name = "PhantomBallClashTargetHighlight"
+targetHighlight.FillColor = Color3.fromRGB(255, 85, 85)
+targetHighlight.OutlineColor = Color3.fromRGB(255, 210, 90)
+targetHighlight.FillTransparency = 0.72
+targetHighlight.OutlineTransparency = 0.10
+targetHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+targetHighlight.Enabled = false
+
+local function clearTargetLockIndicator()
+	targetHighlight.Enabled = false
+	targetHighlight.Adornee = nil
+end
+
+local function updateTargetLockIndicator(active, enemyChar, enemyHum)
+	if not active or not isTargetLockIndicatorEnabled or not enemyChar or not enemyChar.Parent or not enemyHum or enemyHum.Health <= 0 then
+		clearTargetLockIndicator()
+		return
+	end
+
+	if targetHighlight.Parent ~= playerGui then
+		targetHighlight.Parent = playerGui
+	end
+	if targetHighlight.Adornee ~= enemyChar then
+		targetHighlight.Adornee = enemyChar
+	end
+	targetHighlight.Enabled = true
+end
 
 -- Visual Ring Radius Auto Parry Saja (Tanpa Clash Ring)
 local existingRing = Workspace:FindFirstChild("PhantomBallParryRing")
@@ -224,6 +260,7 @@ local function clearClashLock()
 	clashHoldUntil = 0
 	lockedEnemyChar = nil
 	lockedEnemyHum = nil
+	clearTargetLockIndicator()
 	restoreAutoRotate()
 end
 
@@ -393,7 +430,7 @@ local function updateBallEsp(ball, dist, now)
 	end
 end
 
--- GUI Tombol Bulat 100x100 Auto Spam Manual
+-- GUI Overlay: Tombol Bulat 100x100 Auto Spam Manual + Tombol Quick Hide Menu Rayfield Gen 2
 local existingGui = playerGui:FindFirstChild("PhantomBallManualSpamGui")
 if existingGui then
 	existingGui:Destroy()
@@ -430,6 +467,57 @@ local circleStroke = Instance.new("UIStroke")
 circleStroke.Color = Color3.fromRGB(255, 120, 120)
 circleStroke.Thickness = 3
 circleStroke.Parent = spamCircleBtn
+
+local quickHideBtn = Instance.new("TextButton")
+quickHideBtn.Name = "QuickHideMenuBtn"
+quickHideBtn.Size = UDim2.fromOffset(86, 32)
+quickHideBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+quickHideBtn.Position = UDim2.fromScale(0.50, 0.13)
+quickHideBtn.BackgroundColor3 = Color3.fromRGB(26, 32, 46)
+quickHideBtn.BackgroundTransparency = 0.12
+quickHideBtn.Text = "HIDE UI"
+quickHideBtn.TextColor3 = Color3.fromRGB(220, 238, 255)
+quickHideBtn.TextSize = 12
+quickHideBtn.Font = Enum.Font.GothamBold
+quickHideBtn.AutoButtonColor = false
+quickHideBtn.Visible = isQuickHideVisible
+quickHideBtn.ZIndex = 15
+quickHideBtn.Parent = screenGui
+
+local quickHideCorner = Instance.new("UICorner")
+quickHideCorner.CornerRadius = UDim.new(0, 8)
+quickHideCorner.Parent = quickHideBtn
+
+local quickHideStroke = Instance.new("UIStroke")
+quickHideStroke.Color = Color3.fromRGB(70, 165, 255)
+quickHideStroke.Thickness = 1.5
+quickHideStroke.Parent = quickHideBtn
+
+local function setRayfieldVisibility(hidden)
+	isRayfieldHidden = hidden
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if gui ~= screenGui and gui ~= ballEspGui and gui:IsA("ScreenGui") and gui.Name ~= "TouchGui" then
+			local nameLower = string.lower(gui.Name)
+			local isLikelyUiLib = string.find(nameLower, "rayfield")
+				or string.find(nameLower, "sirius")
+				or string.find(nameLower, "gen2")
+				or (gui.DisplayOrder >= 5 and gui.DisplayOrder < 60)
+
+			if isLikelyUiLib then
+				gui.Enabled = not hidden
+			end
+		end
+	end
+	if hidden then
+		quickHideBtn.Text = "SHOW UI"
+		quickHideBtn.BackgroundColor3 = Color3.fromRGB(24, 92, 52)
+		quickHideStroke.Color = Color3.fromRGB(85, 210, 125)
+	else
+		quickHideBtn.Text = "HIDE UI"
+		quickHideBtn.BackgroundColor3 = Color3.fromRGB(26, 32, 46)
+		quickHideStroke.Color = Color3.fromRGB(70, 165, 255)
+	end
+end
 
 local function refreshManualSpamUI()
 	spamCircleBtn.Visible = isManualSpamGuiVisible
@@ -505,7 +593,11 @@ makeDraggableAndClickable(spamCircleBtn, spamCircleBtn, function()
 	refreshManualSpamUI()
 end)
 
--- Kontrol di Tab Main Rayfield
+makeDraggableAndClickable(quickHideBtn, quickHideBtn, function()
+	setRayfieldVisibility(not isRayfieldHidden)
+end)
+
+-- Kontrol di Tab Main Rayfield Gen 2
 MainTab:CreateSection("Auto Parry")
 
 MainTab:CreateToggle({
@@ -608,6 +700,19 @@ MainTab:CreateToggle({
 	end
 })
 
+MainTab:CreateToggle({
+	Name = "Quick Hide Button",
+	CurrentValue = isQuickHideVisible,
+	Flag = "QuickHideButtonToggle",
+	Callback = function(Value)
+		isQuickHideVisible = Value
+		quickHideBtn.Visible = Value
+		if not Value and isRayfieldHidden then
+			setRayfieldVisibility(false)
+		end
+	end
+})
+
 MainTab:CreateButton({
 	Name = "Auto Spam GUI",
 	Callback = function()
@@ -619,8 +724,8 @@ MainTab:CreateButton({
 	end
 })
 
--- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield
-ClashLookTab:CreateSection("Clash Look")
+-- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield Gen 2
+ClashLookTab:CreateSection("Clash Look & Target Lock")
 
 ClashLookTab:CreateToggle({
 	Name = "Auto Look Enemy (Clash Only)",
@@ -643,6 +748,18 @@ ClashLookTab:CreateSlider({
 	Flag = "AutoLookSmoothnessSlider",
 	Callback = function(Value)
 		autoLookSmoothness = Value
+	end
+})
+
+ClashLookTab:CreateToggle({
+	Name = "Target Lock Indicator",
+	CurrentValue = isTargetLockIndicatorEnabled,
+	Flag = "TargetLockIndicatorToggle",
+	Callback = function(Value)
+		isTargetLockIndicatorEnabled = Value
+		if not Value then
+			clearTargetLockIndicator()
+		end
 	end
 })
 
@@ -828,6 +945,7 @@ RunService.Heartbeat:Connect(function()
 	if not isEnabled and not isClashEnabled and not isManualSpamActive and not isBallEspEnabled and not isParryRingEnabled then
 		updateBallEsp(nil, math.huge, now)
 		hideParryRing()
+		clearTargetLockIndicator()
 		return
 	end
 
@@ -873,6 +991,7 @@ RunService.Heartbeat:Connect(function()
 	updateParryRing(char, root, rootPos)
 
 	if isManualSpamActive then
+		clearTargetLockIndicator()
 		if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
 			lastManualSpamTick = now
 			triggerManualSpamStep(tapX, tapY, now)
@@ -955,6 +1074,8 @@ RunService.Heartbeat:Connect(function()
 			and ballExists
 			and (dist <= CLASH_BALL_EXIT_DIST)
 			and (now < clashHoldUntil)
+
+		updateTargetLockIndicator(activeClash, lockedEnemyChar, lockedEnemyHum)
 
 		if activeClash then
 			if (now - lastClashTick) >= CLASH_COOLDOWN then
