@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield Gen 2 - Key: Atomic01, Fixed Look Enemy Body + Camera, Blue Distance ESP)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Main + Enemy Lock when clashing Tab)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -10,8 +10,8 @@ local Lighting = game:GetService("Lighting")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Muat Rayfield Gen 2 dari repository resmi Sirius
-local Rayfield = loadstring(game:HttpGet("https://raw.githubusercontent.com/SiriusSoftwareLtd/rayfield-gen2/main/src/init.luau"))()
+-- Muat UI Rayfield standar yang stabil di executor mobile
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
 	Name = "Phantom Ball Menu",
@@ -33,7 +33,7 @@ local Window = Rayfield:CreateWindow({
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
-local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
 
 -- Pengaturan Auto Parry
 local isEnabled = true
@@ -539,7 +539,7 @@ makeDraggableAndClickable(spamCircleBtn, spamCircleBtn, function()
 	refreshManualSpamUI()
 end)
 
--- Kontrol di Tab Main Rayfield Gen 2
+-- Kontrol di Tab Main Rayfield
 MainTab:CreateSection("Auto Parry")
 
 MainTab:CreateToggle({
@@ -653,7 +653,7 @@ MainTab:CreateButton({
 	end
 })
 
--- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield Gen 2
+-- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield
 ClashLookTab:CreateSection("Clash Look & Target Lock")
 
 ClashLookTab:CreateToggle({
