@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBall Priority, Blue Distance ESP, Auto Parry Ring Only, Enemy Lock when clashing)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBall Priority, Blue Distance ESP, Auto Parry Ring Only, Body + Camera Enemy Lock when clashing)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -33,7 +33,7 @@ local Window = Rayfield:CreateWindow({
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
-local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
 
 -- Pengaturan Auto Parry
 local isEnabled = true
@@ -662,7 +662,7 @@ ClashLookTab:CreateToggle({
 })
 
 ClashLookTab:CreateSlider({
-	Name = "ESP Ball Text Size",
+	Name = "ESP Text Size",
 	Range = {16, 36},
 	Increment = 1,
 	Suffix = " px",
@@ -766,7 +766,7 @@ local function findGameBall(now)
 	return nil
 end
 
--- RenderStepped khusus untuk rotasi Auto Look Enemy agar tidak ditimpa Humanoid.AutoRotate
+-- RenderStepped khusus untuk rotasi badan + kamera ke arah lawan saat Clash aktif
 RunService.RenderStepped:Connect(function()
 	if not isAutoLookClashEnabled or not isClashLockedOn then
 		restoreAutoRotate()
@@ -804,11 +804,21 @@ RunService.RenderStepped:Connect(function()
 	end
 	hum.AutoRotate = false
 
+	local alpha = math.clamp(autoLookSmoothness, 0.05, 1.0)
 	local flatTarget = Vector3.new(ePos.X, rootPos.Y, ePos.Z)
 	if (flatTarget - rootPos).Magnitude > 0.15 then
-		local targetCF = CFrame.lookAt(rootPos, flatTarget)
-		local alpha = math.clamp(autoLookSmoothness, 0.05, 1.0)
-		root.CFrame = root.CFrame:Lerp(targetCF, alpha)
+		local targetBodyCF = CFrame.lookAt(rootPos, flatTarget)
+		root.CFrame = root.CFrame:Lerp(targetBodyCF, alpha)
+	end
+
+	local cam = Workspace.CurrentCamera
+	if cam then
+		local camPos = cam.CFrame.Position
+		local aimPos = ePos + Vector3.new(0, 1.5, 0)
+		if (aimPos - camPos).Magnitude > 0.2 then
+			local targetCamCF = CFrame.lookAt(camPos, aimPos)
+			cam.CFrame = cam.CFrame:Lerp(targetCamCF, alpha)
+		end
 	end
 end)
 
