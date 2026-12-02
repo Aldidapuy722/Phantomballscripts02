@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, FPS Booster Removes Explosions)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Fast GameBall Refresh & Clean Update Reset)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -43,7 +43,8 @@ local SPEED_LEAD_FACTOR = 0.14
 local HIGH_SPEED_THRESHOLD = 65
 local HIGH_SPEED_EXTRA_LEAD = 10
 local PARRY_COOLDOWN = 0.18
-local PARRY_LOCK_MIN_TIME = 0.16
+local PARRY_LOCK_MIN_TIME = 0.14
+local PARRY_MAX_STUCK_TIME = 0.45
 local analogDeadzoneRadius = 190
 
 -- Pengaturan Auto Clash (Exit dist 85 & Hold time 15.0s + SpamBurst 4 & SpamStep 40)
@@ -87,6 +88,7 @@ local lastManualSpamTick = 0
 local lastEnemyCheckTick = 0
 local lastBallSearchTick = 0
 local lastEspUpdateTick = 0
+local missingBallSince = nil
 local cachedBallPart = nil
 local cachedEnemyChar = nil
 local cachedEnemyHum = nil
@@ -332,7 +334,8 @@ local function getTouchTapEvent(now)
 		return touchTapEvent
 	end
 	touchTapEvent = nil
-	if (now - lastTouchTapSearchTick) < 1.5 then
+	local retryInterval = (touchTapEvent == nil) and 0.5 or 1.5
+	if (now - lastTouchTapSearchTick) < retryInterval then
 		return nil
 	end
 	lastTouchTapSearchTick = now
@@ -386,6 +389,7 @@ local function triggerDeflectOnce(tapX, tapY, now)
 		if ok then
 			return
 		end
+		touchTapEvent = nil
 	end
 
 	if tapX and tapY then
@@ -405,9 +409,13 @@ local function triggerClashStep(now)
 
 	for _ = 1, SpamStep do
 		for _ = 1, SpamBurst do
-			pcall(function()
+			local ok = pcall(function()
 				tt:Fire()
 			end)
+			if not ok then
+				touchTapEvent = nil
+				return
+			end
 		end
 	end
 end
@@ -422,6 +430,7 @@ local function triggerManualSpamStep(tapX, tapY, now)
 		if ok then
 			return
 		end
+		touchTapEvent = nil
 	end
 
 	if tapX and tapY then
@@ -456,11 +465,13 @@ local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentD
 	return false
 end
 
--- Update ESP angka jarak bola berwarna biru
+-- Update ESP angka jarak bola berwarna biru & pastikan terpasang ke bola aktif
 local function updateBallEsp(ball, dist, now)
 	if not isBallEspEnabled or not ball or not ball.Parent or dist == math.huge then
 		ballEspGui.Enabled = false
-		ballEspGui.Parent = nil
+		if ballEspGui.Parent ~= nil then
+			ballEspGui.Parent = nil
+		end
 		return
 	end
 
@@ -750,7 +761,9 @@ ClashLookTab:CreateToggle({
 		isBallEspEnabled = Value
 		if not Value then
 			ballEspGui.Enabled = false
-			ballEspGui.Parent = nil
+			if ballEspGui.Parent ~= nil then
+				ballEspGui.Parent = nil
+			end
 		end
 	end
 })
@@ -841,15 +854,17 @@ local function resolveBallTarget(obj)
 	return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
+-- Refresh GameBall lebih cepat agar bola yang sering diperbarui langsung terdeteksi
 local function findGameBall(now)
-	if cachedBallPart and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(Workspace) then
+	local cacheValid = cachedBallPart
+		and cachedBallPart.Parent
+		and cachedBallPart:IsDescendantOf(Workspace)
+		and ((now - lastBallSearchTick) < 0.08)
+
+	if cacheValid then
 		return cachedBallPart
 	end
-	cachedBallPart = nil
 
-	if (now - lastBallSearchTick) < 0.25 then
-		return nil
-	end
 	lastBallSearchTick = now
 
 	local gameBallObj = Workspace:FindFirstChild("GameBall") or Workspace:FindFirstChild("GameBall", true)
@@ -859,6 +874,11 @@ local function findGameBall(now)
 		return p
 	end
 
+	if cachedBallPart and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(Workspace) then
+		return cachedBallPart
+	end
+
+	cachedBallPart = nil
 	return nil
 end
 
@@ -985,9 +1005,13 @@ RunService.Heartbeat:Connect(function()
 	local dynamicDist = computeDynamicParryDist(smoothBallSpeed)
 
 	if ballExists then
+		missingBallSince = nil
 		latestBallDist = dist
 	else
 		latestBallDist = nil
+		if missingBallSince == nil then
+			missingBallSince = now
+		end
 	end
 
 	updateBallEsp(ball, dist, now)
@@ -1005,11 +1029,11 @@ RunService.Heartbeat:Connect(function()
 	end
 
 	if ballExists then
-		local ballRespawned = (ball ~= lastBallRef)
+		local ballUpdatedOrRespawned = (ball ~= lastBallRef)
 			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 90)
 			or (prevBallTick ~= nil and (now - prevBallTick) > 0.45)
 
-		if ballRespawned then
+		if ballUpdatedOrRespawned then
 			lastBallRef = ball
 			resetParryOnly()
 			prevBallPos = ballPos
@@ -1040,15 +1064,17 @@ RunService.Heartbeat:Connect(function()
 			movingToward = (dotToMe > dirThreshold) or (prevDist ~= nil and dist < (prevDist - 0.6))
 
 			local movingAwayHard = (prevDist ~= nil) and (dist > prevDist + 22.0)
-			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 1.5)
+			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 1.2)
 			prevDist = dist
 
 			if isClashLockedOn and movingAwayHard and (dotToMe < -0.65) then
 				clearClashLock()
 			end
 
-			if hasParriedThisTurn and (now - parryLockTime) >= PARRY_LOCK_MIN_TIME then
-				if dist > (dynamicDist + 12) or (movingAwaySoft and dotToMe < 0.10) then
+			if hasParriedThisTurn then
+				local elapsedLock = now - parryLockTime
+				if (elapsedLock >= PARRY_LOCK_MIN_TIME and (dist > (dynamicDist + 10) or (movingAwaySoft and dotToMe <= 0.15)))
+					or (elapsedLock >= PARRY_MAX_STUCK_TIME) then
 					hasParriedThisTurn = false
 				end
 			end
@@ -1056,6 +1082,9 @@ RunService.Heartbeat:Connect(function()
 	else
 		lastBallRef = nil
 		resetParryOnly()
+		if missingBallSince and (now - missingBallSince) >= 0.35 then
+			clearClashLock()
+		end
 	end
 
 	if isClashEnabled then
