@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Latest Rayfield Gen 2 - Key: Atomic01, Quick Hide Removed)
+-- LocalScript: Phantom Ball (Rayfield Gen 2 - Key: Atomic01, Fixed Look Enemy Body + Camera, Blue Distance ESP)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -10,8 +10,8 @@ local Lighting = game:GetService("Lighting")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Muat Rayfield Gen 2 versi terbaru dari loader resmi Sirius
-local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+-- Muat Rayfield Gen 2 dari repository resmi Sirius
+local Rayfield = loadstring(game:HttpGet("https://raw.githubusercontent.com/SiriusSoftwareLtd/rayfield-gen2/main/src/init.luau"))()
 
 local Window = Rayfield:CreateWindow({
 	Name = "Phantom Ball Menu",
@@ -33,7 +33,7 @@ local Window = Rayfield:CreateWindow({
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
-local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
 
 -- Pengaturan Auto Parry
 local isEnabled = true
@@ -62,7 +62,7 @@ local isManualSpamActive = false
 -- Pengaturan Tab Enemy Lock when clashing
 local isBallEspEnabled = true
 local isAutoLookClashEnabled = false
-local autoLookSmoothness = 0.65
+local autoLookSmoothness = 0.85
 local isParryRingEnabled = false
 local isTargetLockIndicatorEnabled = true
 
@@ -73,6 +73,7 @@ local savedShadows = nil
 
 -- State tracking
 local isClashLockedOn = false
+local isClashCurrentlyActive = false
 local hasParriedThisTurn = false
 local parryLockTime = 0
 local clashHoldUntil = 0
@@ -153,7 +154,7 @@ local function updateTargetLockIndicator(active, enemyChar, enemyHum)
 	targetHighlight.Enabled = true
 end
 
--- Visual Ring Radius Auto Parry Saja (Tanpa Clash Ring)
+-- Visual Ring Radius Auto Parry Saja
 local existingRing = Workspace:FindFirstChild("PhantomBallParryRing")
 if existingRing then
 	existingRing:Destroy()
@@ -252,6 +253,7 @@ end
 
 local function clearClashLock()
 	isClashLockedOn = false
+	isClashCurrentlyActive = false
 	clashHoldUntil = 0
 	lockedEnemyChar = nil
 	lockedEnemyHum = nil
@@ -812,7 +814,7 @@ end
 
 -- RenderStepped khusus untuk rotasi badan + kamera ke arah lawan saat Clash aktif
 RunService.RenderStepped:Connect(function()
-	if not isAutoLookClashEnabled or not isClashLockedOn then
+	if not isAutoLookClashEnabled or not isClashLockedOn or not isClashCurrentlyActive then
 		restoreAutoRotate()
 		return
 	end
@@ -848,11 +850,18 @@ RunService.RenderStepped:Connect(function()
 	end
 	hum.AutoRotate = false
 
-	local alpha = math.clamp(autoLookSmoothness, 0.05, 1.0)
+	local alpha = math.clamp(autoLookSmoothness, 0.10, 1.0)
 	local flatTarget = Vector3.new(ePos.X, rootPos.Y, ePos.Z)
 	if (flatTarget - rootPos).Magnitude > 0.15 then
-		local targetBodyCF = CFrame.lookAt(rootPos, flatTarget)
-		root.CFrame = root.CFrame:Lerp(targetBodyCF, alpha)
+		local lookDir = (flatTarget - rootPos).Unit
+		local currentLook = root.CFrame.LookVector
+		local blendedDir = currentLook:Lerp(lookDir, alpha)
+		if blendedDir.Magnitude > 0.001 then
+			blendedDir = blendedDir.Unit
+		else
+			blendedDir = lookDir
+		end
+		root.CFrame = CFrame.lookAt(rootPos, rootPos + blendedDir)
 	end
 
 	local cam = Workspace.CurrentCamera
@@ -870,6 +879,8 @@ RunService.Heartbeat:Connect(function()
 	local now = os.clock()
 
 	if not isEnabled and not isClashEnabled and not isManualSpamActive and not isBallEspEnabled and not isParryRingEnabled then
+		isClashCurrentlyActive = false
+		restoreAutoRotate()
 		updateBallEsp(nil, math.huge, now)
 		hideParryRing()
 		clearTargetLockIndicator()
@@ -918,6 +929,8 @@ RunService.Heartbeat:Connect(function()
 	updateParryRing(char, root, rootPos)
 
 	if isManualSpamActive then
+		isClashCurrentlyActive = false
+		restoreAutoRotate()
 		clearTargetLockIndicator()
 		if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
 			lastManualSpamTick = now
@@ -1001,6 +1014,11 @@ RunService.Heartbeat:Connect(function()
 			and ballExists
 			and (dist <= CLASH_BALL_EXIT_DIST)
 			and (now < clashHoldUntil)
+
+		isClashCurrentlyActive = activeClash
+		if not activeClash then
+			restoreAutoRotate()
+		end
 
 		updateTargetLockIndicator(activeClash, lockedEnemyChar, lockedEnemyHum)
 
