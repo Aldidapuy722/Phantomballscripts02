@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Fast-Ball Auto Parry Lead, 85 Exit Dist & 15.0s Hold Clash)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, FPS Booster Removes Explosions)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -35,8 +35,9 @@ local Window = Rayfield:CreateWindow({
 local MainTab = Window:CreateTab("Main", 4483362458)
 local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
 
--- Pengaturan Auto Parry (Dioptimalkan untuk bola sangat kencang)
+-- Pengaturan Auto Parry (Konsisten saat radius diubah & responsif untuk bola kencang)
 local isEnabled = true
+local MIN_SAFE_PARRY_DIST = 16
 local BASE_PARRY_DIST = 28
 local SPEED_LEAD_FACTOR = 0.14
 local HIGH_SPEED_THRESHOLD = 65
@@ -72,6 +73,7 @@ local isTargetLockIndicatorEnabled = true
 local isFpsBoosterEnabled = false
 local fpsBoosterApplied = false
 local savedShadows = nil
+local explosionWatcherConn = nil
 
 -- State tracking
 local isClashLockedOn = false
@@ -97,6 +99,7 @@ local lastCharRef = nil
 local prevBallPos = nil
 local prevBallTick = nil
 local prevDist = nil
+local latestBallDist = nil
 local smoothBallSpeed = 0
 local touchIdCounter = 700
 local savedAutoRotate = nil
@@ -105,11 +108,19 @@ local touchTapEvent = nil
 local lastTouchTapSearchTick = 0
 
 local function computeDynamicParryDist(speed)
+	local safeBase = math.max(BASE_PARRY_DIST, MIN_SAFE_PARRY_DIST)
 	local lead = speed * SPEED_LEAD_FACTOR
 	if speed >= HIGH_SPEED_THRESHOLD then
 		lead += HIGH_SPEED_EXTRA_LEAD
 	end
-	return BASE_PARRY_DIST + lead
+	return safeBase + lead
+end
+
+local function syncParryOnRadiusChange(newBaseDist)
+	BASE_PARRY_DIST = math.max(tonumber(newBaseDist) or BASE_PARRY_DIST, MIN_SAFE_PARRY_DIST)
+	hasParriedThisTurn = false
+	parryLockTime = 0
+	prevDist = latestBallDist
 end
 
 -- Elemen ESP Jarak Bola (Hanya angka warna biru, di-attach langsung ke GameBall)
@@ -210,6 +221,19 @@ local function updateParryRing(char, root, rootPos)
 	parryRingPart.Transparency = 0.72
 end
 
+local function destroyExplosionObject(obj)
+	if obj and obj:IsA("Explosion") then
+		pcall(function()
+			for _, child in ipairs(obj:GetDescendants()) do
+				if child:IsA("ParticleEmitter") then
+					child.Enabled = false
+				end
+			end
+			obj:Destroy()
+		end)
+	end
+end
+
 local function applyFpsBooster(enable)
 	if enable and not fpsBoosterApplied then
 		fpsBoosterApplied = true
@@ -226,15 +250,28 @@ local function applyFpsBooster(enable)
 		end)
 		pcall(function()
 			for _, obj in ipairs(Workspace:GetDescendants()) do
-				if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
+				if obj:IsA("Explosion") then
+					destroyExplosionObject(obj)
+				elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
 					obj.Enabled = false
 				elseif obj:IsA("BasePart") and obj ~= parryRingPart then
 					obj.CastShadow = false
 				end
 			end
 		end)
+		if not explosionWatcherConn then
+			explosionWatcherConn = Workspace.DescendantAdded:Connect(function(desc)
+				if isFpsBoosterEnabled and desc:IsA("Explosion") then
+					destroyExplosionObject(desc)
+				end
+			end)
+		end
 	elseif not enable and fpsBoosterApplied then
 		fpsBoosterApplied = false
+		if explosionWatcherConn then
+			explosionWatcherConn:Disconnect()
+			explosionWatcherConn = nil
+		end
 		pcall(function()
 			if savedShadows ~= nil then
 				Lighting.GlobalShadows = savedShadows
@@ -277,6 +314,7 @@ local function resetParryOnly()
 	prevBallPos = nil
 	prevBallTick = nil
 	prevDist = nil
+	latestBallDist = nil
 	smoothBallSpeed = 0
 end
 
@@ -564,13 +602,13 @@ MainTab:CreateToggle({
 
 MainTab:CreateSlider({
 	Name = "Parry Dist",
-	Range = {10, 80},
+	Range = {16, 75},
 	Increment = 1,
 	Suffix = " studs",
 	CurrentValue = BASE_PARRY_DIST,
 	Flag = "ParryRadiusSlider",
 	Callback = function(Value)
-		BASE_PARRY_DIST = Value
+		syncParryOnRadiusChange(Value)
 	end
 })
 
@@ -944,7 +982,13 @@ RunService.Heartbeat:Connect(function()
 	local vel = Vector3.zero
 	local dist = ballExists and (rootPos - ballPos).Magnitude or math.huge
 	local movingToward = false
-	local dynamicDist = BASE_PARRY_DIST
+	local dynamicDist = computeDynamicParryDist(smoothBallSpeed)
+
+	if ballExists then
+		latestBallDist = dist
+	else
+		latestBallDist = nil
+	end
 
 	updateBallEsp(ball, dist, now)
 	updateParryRing(char, root, rootPos)
@@ -962,17 +1006,20 @@ RunService.Heartbeat:Connect(function()
 
 	if ballExists then
 		local ballRespawned = (ball ~= lastBallRef)
-			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 220)
-			or (prevBallTick ~= nil and (now - prevBallTick) > 1.0)
+			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 90)
+			or (prevBallTick ~= nil and (now - prevBallTick) > 0.45)
 
 		if ballRespawned then
 			lastBallRef = ball
 			resetParryOnly()
 			prevBallPos = ballPos
 			prevBallTick = now
+			dist = (rootPos - ballPos).Magnitude
+			latestBallDist = dist
 		else
 			local toPlayer = rootPos - ballPos
 			dist = toPlayer.Magnitude
+			latestBallDist = dist
 
 			vel = ball.AssemblyLinearVelocity
 			if prevBallPos and prevBallTick then
