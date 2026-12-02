@@ -365,7 +365,7 @@ MainTab:CreateToggle({
 })
 
 MainTab:CreateSlider({
-	Name = "Radius Memukul (Parry Dist)",
+	Name = "Parry Dist",
 	Range = {10, 80},
 	Increment = 1,
 	Suffix = " studs",
@@ -401,7 +401,7 @@ MainTab:CreateToggle({
 })
 
 MainTab:CreateSlider({
-	Name = "Radius Bola Clash",
+	Name = "Distance Ball For Clashing",
 	Range = {10, 80},
 	Increment = 1,
 	Suffix = " studs",
@@ -416,7 +416,7 @@ MainTab:CreateSlider({
 })
 
 MainTab:CreateSlider({
-	Name = "Enemy Dist (Clash)",
+	Name = "Enemy Distance For Clashing",
 	Range = {10, 80},
 	Increment = 1,
 	Suffix = " studs",
