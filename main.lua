@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Target Lock Removed, SpamBurst 4, Interval 0.001)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBallTarget UserId + Strict 1x Parry + Clash via TouchTap)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -7,8 +7,9 @@ local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local lp = Players.LocalPlayer
+local WS = Workspace
+local playerGui = lp:WaitForChild("PlayerGui")
 
 -- Muat UI Rayfield standar yang stabil di executor mobile
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
@@ -33,31 +34,30 @@ local Window = Rayfield:CreateWindow({
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
-local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
 
--- Pengaturan Auto Parry (Strict 1x hit & konsisten lintas ronde)
+-- Pengaturan Auto Parry Normal (1x Pukul, CD 0.25s untuk bola cepat via TouchTap)
 local isEnabled = true
-local MIN_SAFE_PARRY_DIST = 15
-local BASE_PARRY_DIST = 26
-local SPEED_LEAD_FACTOR = 0.10
-local HIGH_SPEED_THRESHOLD = 65
-local HIGH_SPEED_EXTRA_LEAD = 6
-local PARRY_COOLDOWN = 0.42
-local PARRY_LOCK_MIN_TIME = 0.35
-local PARRY_MAX_STUCK_TIME = 1.05
-local SESSION_CLEANUP_INTERVAL = 60.0
+local lastParryTime = 0
+local hasParriedThisTurn = false
+local lastParriedBall = nil
+local parriedAtTick = 0
+local parryCooldown = 0.25
+local parryMinLockDuration = 0.48
+local extraHitRange = 19
 local analogDeadzoneRadius = 190
+local SESSION_CLEANUP_INTERVAL = 60.0
 
--- Pengaturan Auto Clash (Exit dist 95 & Hold time 15.0s + SpamBurst 4 & SpamStep 40)
+-- Pengaturan Auto Clash (Responsif via TouchTap)
 local isClashEnabled = true
-local CLASH_BALL_TRIGGER_DIST = 52
-local CLASH_BALL_EXIT_DIST = 95
-local CLASH_ENEMY_DIST = 55
-local CLASH_LOCKED_ENEMY_MAX_DIST = 105
+local clashEnemyDistance = 24
+local clashBallDistance = 28
+local CLASH_LOCKED_ENEMY_MAX_DIST = 85
 local CLASH_HOLD_TIME = 15.0
-local CLASH_COOLDOWN = 0.001
-local SpamBurst = 4
-local SpamStep = 40
+local spamStep = 1 / 40
+local spamBurst = 4
+local spamAcc = 0
+local spamLast = 0
 
 -- Pengaturan Auto Spam Manual (Tombol Bulat 100x100)
 local MANUAL_SPAM_INTERVAL = 0.001
@@ -77,54 +77,21 @@ local savedShadows = nil
 local explosionWatcherConn = nil
 
 -- State tracking
+local bindId = 0
 local isClashLockedOn = false
 local isClashCurrentlyActive = false
-local hasParriedThisTurn = false
-local parryLockTime = 0
 local clashHoldUntil = 0
-local lastParryTick = 0
-local lastClashTick = 0
 local lastManualSpamTick = 0
-local lastEnemyCheckTick = 0
-local lastBallSearchTick = 0
 local lastEspUpdateTick = 0
 local lastCleanupTick = os.clock()
-local missingBallSince = nil
-local cachedBallPart = nil
-local cachedEnemyChar = nil
-local cachedEnemyHum = nil
-local cachedEnemyRoot = nil
-local cachedEnemyDist = nil
 local lockedEnemyChar = nil
 local lockedEnemyHum = nil
-local lastBallRef = nil
-local lastCharRef = nil
-local prevBallPos = nil
-local prevBallTick = nil
-local prevDist = nil
-local latestBallDist = nil
-local smoothBallSpeed = 0
 local touchIdCounter = 700
 local savedAutoRotate = nil
+local smoothBallSpeed = 0
 
-local touchTapEvent = nil
-local lastTouchTapSearchTick = 0
-
-local function computeDynamicParryDist(speed)
-	local safeBase = math.max(BASE_PARRY_DIST, MIN_SAFE_PARRY_DIST)
-	local lead = math.clamp(speed * SPEED_LEAD_FACTOR, 0, 15)
-	if speed >= HIGH_SPEED_THRESHOLD then
-		lead += HIGH_SPEED_EXTRA_LEAD
-	end
-	return safeBase + lead
-end
-
-local function syncParryOnRadiusChange(newBaseDist)
-	BASE_PARRY_DIST = math.max(tonumber(newBaseDist) or BASE_PARRY_DIST, MIN_SAFE_PARRY_DIST)
-	hasParriedThisTurn = false
-	parryLockTime = 0
-	prevDist = latestBallDist
-end
+local cachedTouchTap = nil
+local lastTouchTapSearch = 0
 
 -- Elemen ESP Jarak Bola (Hanya angka warna biru, di-attach langsung ke GameBall)
 local ballEspGui = Instance.new("BillboardGui")
@@ -149,7 +116,7 @@ ballEspLabel.Font = Enum.Font.GothamBlack
 ballEspLabel.Parent = ballEspGui
 
 -- Visual Ring Radius Auto Parry Saja
-local existingRing = Workspace:FindFirstChild("PhantomBallParryRing")
+local existingRing = WS:FindFirstChild("PhantomBallParryRing")
 if existingRing then
 	existingRing:Destroy()
 end
@@ -165,7 +132,7 @@ parryRingPart.Material = Enum.Material.Neon
 parryRingPart.Color = Color3.fromRGB(60, 175, 255)
 parryRingPart.Transparency = 1
 parryRingPart.Size = Vector3.new(0.15, 0.15, 0.15)
-parryRingPart.Parent = Workspace
+parryRingPart.Parent = WS
 
 local parryRingMesh = Instance.new("CylinderMesh")
 parryRingMesh.Scale = Vector3.new(1, 0.08, 1)
@@ -178,17 +145,43 @@ local function hideParryRing()
 	parryRingPart.Transparency = 1
 end
 
-local function updateParryRing(char, root, rootPos)
+local function updateBallEsp(ball, dist, now)
+	if not isBallEspEnabled or not ball or not ball.Parent or dist == math.huge then
+		ballEspGui.Enabled = false
+		if ballEspGui.Parent ~= nil then
+			ballEspGui.Parent = nil
+		end
+		return
+	end
+
+	if ballEspGui.Parent ~= ball then
+		ballEspGui.Parent = ball
+	end
+	ballEspGui.Enabled = true
+
+	if (now - lastEspUpdateTick) >= 0.04 then
+		lastEspUpdateTick = now
+		ballEspLabel.Text = tostring(math.floor(dist + 0.5))
+	end
+end
+
+local function computeParryRadius(speed, ping)
+	local leadTime = math.clamp(0.20 + ping * 0.5, 0.24, 0.42)
+	leadTime = math.floor(leadTime * 100 + 0.5) / 100
+	return math.clamp(speed * leadTime + 0.25 + extraHitRange, 10, 260)
+end
+
+local function updateParryRing(char, root, rootPos, speed)
 	if not isParryRingEnabled or not root or not root.Parent then
 		hideParryRing()
 		return
 	end
 
 	rayParams.FilterDescendantsInstances = {char, parryRingPart}
-	local rayResult = Workspace:Raycast(rootPos, Vector3.new(0, -12, 0), rayParams)
+	local rayResult = WS:Raycast(rootPos, Vector3.new(0, -12, 0), rayParams)
 	local floorY = rayResult and (rayResult.Position.Y + 0.08) or (rootPos.Y - 2.7)
 
-	local parryDiam = math.max(computeDynamicParryDist(smoothBallSpeed) * 2, 4)
+	local parryDiam = math.max(computeParryRadius(speed or 0, 0) * 2, 4)
 	parryRingPart.Size = Vector3.new(parryDiam, 0.08, parryDiam)
 	parryRingPart.CFrame = CFrame.new(rootPos.X, floorY, rootPos.Z)
 	parryRingPart.Transparency = 0.72
@@ -222,7 +215,7 @@ local function applyFpsBooster(enable)
 			end
 		end)
 		pcall(function()
-			for _, obj in ipairs(Workspace:GetDescendants()) do
+			for _, obj in ipairs(WS:GetDescendants()) do
 				if obj:IsA("Explosion") then
 					destroyExplosionObject(obj)
 				elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
@@ -233,7 +226,7 @@ local function applyFpsBooster(enable)
 			end
 		end)
 		if not explosionWatcherConn then
-			explosionWatcherConn = Workspace.DescendantAdded:Connect(function(desc)
+			explosionWatcherConn = WS.DescendantAdded:Connect(function(desc)
 				if isFpsBoosterEnabled and desc:IsA("Explosion") then
 					destroyExplosionObject(desc)
 				end
@@ -262,7 +255,7 @@ end
 
 local function restoreAutoRotate()
 	if savedAutoRotate ~= nil then
-		local char = player.Character
+		local char = lp.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if hum then
 			hum.AutoRotate = savedAutoRotate
@@ -275,83 +268,45 @@ local function clearClashLock()
 	isClashLockedOn = false
 	isClashCurrentlyActive = false
 	clashHoldUntil = 0
+	spamAcc = 0
+	spamLast = 0
 	lockedEnemyChar = nil
 	lockedEnemyHum = nil
 	restoreAutoRotate()
 end
 
-local function resetParryOnly(initialSpeed)
-	hasParriedThisTurn = false
-	parryLockTime = 0
-	prevBallPos = nil
-	prevBallTick = nil
-	prevDist = nil
-	latestBallDist = nil
-	smoothBallSpeed = initialSpeed or 0
-end
-
-local function resetAllTracking()
-	resetParryOnly(0)
-	clearClashLock()
-	cachedBallPart = nil
-	cachedEnemyChar = nil
-	cachedEnemyHum = nil
-	cachedEnemyRoot = nil
-	cachedEnemyDist = nil
-end
-
-local function runPeriodicSessionMaintenance(now)
-	if (now - lastCleanupTick) < SESSION_CLEANUP_INTERVAL then
-		return
+-- ==========================================
+-- FUNGSI TOUCHTAP
+-- ==========================================
+local function getTouchTap(now)
+	if cachedTouchTap and cachedTouchTap.Parent then
+		return cachedTouchTap
 	end
-	lastCleanupTick = now
-
-	touchTapEvent = nil
-	lastTouchTapSearchTick = 0
-	cachedBallPart = nil
-	lastBallSearchTick = 0
-	cachedEnemyChar = nil
-	cachedEnemyHum = nil
-	cachedEnemyRoot = nil
-	cachedEnemyDist = nil
-	lastEnemyCheckTick = 0
-	hasParriedThisTurn = false
-
-	if isFpsBoosterEnabled then
-		pcall(function()
-			for _, obj in ipairs(Workspace:GetDescendants()) do
-				if obj:IsA("Explosion") then
-					destroyExplosionObject(obj)
-				end
-			end
-		end)
-	end
-end
-
-local function getTouchTapEvent(now)
-	if touchTapEvent and touchTapEvent.Parent then
-		return touchTapEvent
-	end
-	touchTapEvent = nil
-	local retryInterval = (touchTapEvent == nil) and 0.4 or 1.2
-	if (now - lastTouchTapSearchTick) < retryInterval then
+	if (now - lastTouchTapSearch) < 0.4 then
 		return nil
 	end
-	lastTouchTapSearchTick = now
+	lastTouchTapSearch = now
 
-	local direct = ReplicatedStorage:FindFirstChild("TouchTap", true)
-	if direct and direct:IsA("BindableEvent") then
-		touchTapEvent = direct
-		return direct
+	local found = ReplicatedStorage:FindFirstChild("TouchTap", true)
+	if found and found:IsA("BindableEvent") then
+		cachedTouchTap = found
+		return found
 	end
-
-	local guiTap = playerGui:FindFirstChild("TouchTap", true)
-	if guiTap and guiTap:IsA("BindableEvent") then
-		touchTapEvent = guiTap
-		return guiTap
-	end
-
 	return nil
+end
+
+local function fireTouchTap(now)
+	local tt = getTouchTap(now)
+	if not tt then return false end
+
+	local ok = pcall(function()
+		tt:Fire()
+	end)
+	if not ok then
+		cachedTouchTap = nil
+		return false
+	end
+	return true
 end
 
 local function isOverAnalog(x, y, viewportSize)
@@ -378,90 +333,54 @@ local function fireSingleTouch(x, y)
 	end)
 end
 
--- Strict 1x input untuk Auto Parry
-local function triggerDeflectOnce(tapX, tapY, now)
-	local tt = getTouchTapEvent(now)
-	if tt then
-		local ok = pcall(function()
-			tt:Fire()
-		end)
-		if ok then
-			return
-		end
-		touchTapEvent = nil
+local function sendSingleParry(ball, now, tapX, tapY)
+	if hasParriedThisTurn or (now - lastParryTime < parryCooldown) then
+		return false
+	end
+	if lastParriedBall == ball and (now - parriedAtTick) < parryMinLockDuration then
+		return false
+	end
+
+	hasParriedThisTurn = true
+	lastParryTime = now
+	lastParriedBall = ball
+	parriedAtTick = now
+
+	if fireTouchTap(now) then
+		return true
 	end
 
 	if tapX and tapY then
-		local cam = Workspace.CurrentCamera
+		local cam = WS.CurrentCamera
 		if not cam or not isOverAnalog(tapX, tapY, cam.ViewportSize) then
 			fireSingleTouch(tapX, tapY)
+			return true
 		end
 	end
+
+	hasParriedThisTurn = false
+	return false
 end
 
--- Clash Pintar: SpamBurst 4 x SpamStep 40 via TouchTap murni
-local function triggerClashStep(now)
-	local tt = getTouchTapEvent(now)
-	if not tt then
-		return
-	end
-
-	for _ = 1, SpamStep do
-		for _ = 1, SpamBurst do
-			local ok = pcall(function()
-				tt:Fire()
-			end)
-			if not ok then
-				touchTapEvent = nil
-				return
-			end
-		end
-	end
-end
-
--- Spam Manual: tetap memakai TouchTap / fallback sentuhan layar
 local function triggerManualSpamStep(tapX, tapY, now)
-	local tt = getTouchTapEvent(now)
-	if tt then
-		local ok = pcall(function()
-			tt:Fire()
-		end)
-		if ok then
-			return
-		end
-		touchTapEvent = nil
+	if fireTouchTap(now) then
+		return
 	end
-
 	if tapX and tapY then
-		local cam = Workspace.CurrentCamera
+		local cam = WS.CurrentCamera
 		if not cam or not isOverAnalog(tapX, tapY, cam.ViewportSize) then
 			fireSingleTouch(tapX, tapY)
 		end
 	end
 end
 
--- Update ESP angka jarak bola berwarna biru & pastikan terpasang ke bola aktif
-local function updateBallEsp(ball, dist, now)
-	if not isBallEspEnabled or not ball or not ball.Parent or dist == math.huge then
-		ballEspGui.Enabled = false
-		if ballEspGui.Parent ~= nil then
-			ballEspGui.Parent = nil
-		end
-		return
-	end
-
-	if ballEspGui.Parent ~= ball then
-		ballEspGui.Parent = ball
-	end
-	ballEspGui.Enabled = true
-
-	if (now - lastEspUpdateTick) >= 0.04 then
-		lastEspUpdateTick = now
-		ballEspLabel.Text = tostring(math.floor(dist + 0.5))
-	end
+local function getBall()
+	return WS:FindFirstChild("GameBall", true) or WS:FindFirstChild("GameBall") or WS:FindFirstChild("Ball")
 end
 
--- GUI Tombol Bulat 100x100 Auto Spam Manual
+-- ==========================================
+-- GUI TOMBOL BULAT 100x100 AUTO SPAM MANUAL
+-- ==========================================
 local existingGui = playerGui:FindFirstChild("PhantomBallManualSpamGui")
 if existingGui then
 	existingGui:Destroy()
@@ -490,14 +409,10 @@ spamCircleBtn.Visible = false
 spamCircleBtn.ZIndex = 12
 spamCircleBtn.Parent = screenGui
 
-local circleCorner = Instance.new("UICorner")
-circleCorner.CornerRadius = UDim.new(1, 0)
-circleCorner.Parent = spamCircleBtn
-
-local circleStroke = Instance.new("UIStroke")
+Instance.new("UICorner", spamCircleBtn).CornerRadius = UDim.new(1, 0)
+local circleStroke = Instance.new("UIStroke", spamCircleBtn)
 circleStroke.Color = Color3.fromRGB(255, 120, 120)
 circleStroke.Thickness = 3
-circleStroke.Parent = spamCircleBtn
 
 local function refreshManualSpamUI()
 	spamCircleBtn.Visible = isManualSpamGuiVisible
@@ -573,7 +488,9 @@ makeDraggableAndClickable(spamCircleBtn, spamCircleBtn, function()
 	refreshManualSpamUI()
 end)
 
--- Kontrol di Tab Main Rayfield
+-- ==========================================
+-- KONTROL RAYFIELD UI
+-- ==========================================
 MainTab:CreateSection("Auto Parry")
 
 MainTab:CreateToggle({
@@ -582,19 +499,20 @@ MainTab:CreateToggle({
 	Flag = "AutoParryToggle",
 	Callback = function(Value)
 		isEnabled = Value
-		resetParryOnly(0)
+		hasParriedThisTurn = false
+		lastParriedBall = nil
 	end
 })
 
 MainTab:CreateSlider({
-	Name = "Parry Dist",
-	Range = {15, 75},
+	Name = "Extra Hit Range",
+	Range = {0, 45},
 	Increment = 1,
 	Suffix = " studs",
-	CurrentValue = BASE_PARRY_DIST,
-	Flag = "ParryRadiusSlider",
+	CurrentValue = extraHitRange,
+	Flag = "ExtraHitRangeSlider",
 	Callback = function(Value)
-		syncParryOnRadiusChange(Value)
+		extraHitRange = Value
 	end
 })
 
@@ -603,10 +521,10 @@ MainTab:CreateSlider({
 	Range = {0.15, 2.00},
 	Increment = 0.05,
 	Suffix = "s",
-	CurrentValue = PARRY_COOLDOWN,
+	CurrentValue = parryCooldown,
 	Flag = "ParryCooldownSlider",
 	Callback = function(Value)
-		PARRY_COOLDOWN = Value
+		parryCooldown = Value
 	end
 })
 
@@ -627,13 +545,10 @@ MainTab:CreateSlider({
 	Range = {10, 80},
 	Increment = 1,
 	Suffix = " studs",
-	CurrentValue = CLASH_BALL_TRIGGER_DIST,
+	CurrentValue = clashBallDistance,
 	Flag = "ClashBallDistSlider",
 	Callback = function(Value)
-		CLASH_BALL_TRIGGER_DIST = Value
-		if CLASH_BALL_EXIT_DIST < (Value + 43) then
-			CLASH_BALL_EXIT_DIST = Value + 43
-		end
+		clashBallDistance = Value
 	end
 })
 
@@ -642,25 +557,10 @@ MainTab:CreateSlider({
 	Range = {10, 80},
 	Increment = 1,
 	Suffix = " studs",
-	CurrentValue = CLASH_ENEMY_DIST,
+	CurrentValue = clashEnemyDistance,
 	Flag = "ClashEnemyDistSlider",
 	Callback = function(Value)
-		CLASH_ENEMY_DIST = Value
-		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 50) then
-			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 50
-		end
-	end
-})
-
-MainTab:CreateSlider({
-	Name = "Interval Auto Clash",
-	Range = {0.001, 0.100},
-	Increment = 0.001,
-	Suffix = "s",
-	CurrentValue = CLASH_COOLDOWN,
-	Flag = "ClashCooldownSlider",
-	Callback = function(Value)
-		CLASH_COOLDOWN = Value
+		clashEnemyDistance = Value
 	end
 })
 
@@ -687,7 +587,6 @@ MainTab:CreateButton({
 	end
 })
 
--- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield
 ClashLookTab:CreateSection("Clash Look")
 
 ClashLookTab:CreateToggle({
@@ -755,88 +654,51 @@ ClashLookTab:CreateToggle({
 	end
 })
 
--- Mencari musuh hidup terdekat di ronde aktif (selalu segar antar ronde)
-local function findClosestClashEnemy(rootPos, now, myChar)
-	local searchRadius = math.max(CLASH_ENEMY_DIST, 95)
-	if (now - lastEnemyCheckTick) < 0.05 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
-		local d = (cachedEnemyRoot.Position - rootPos).Magnitude
-		if d <= searchRadius then
-			cachedEnemyDist = d
-			return true, cachedEnemyChar, cachedEnemyHum, cachedEnemyRoot, d
-		end
+-- ==========================================
+-- LOGIKA AUTO PARRY & AUTO CLASH
+-- ==========================================
+local function findClashEnemy(myPos)
+	local currentTarget = WS:GetAttribute("GameBallTarget")
+	if currentTarget == nil then
+		return nil, nil
 	end
-	lastEnemyCheckTick = now
 
-	local bestChar, bestHum, bestRoot, bestDist = nil, nil, nil, searchRadius
-
+	local bestChar, bestHum, bestDist = nil, nil, clashEnemyDistance
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character and plr.Character ~= myChar then
-			local eChar = plr.Character
-			local eRoot = eChar:FindFirstChild("HumanoidRootPart")
-			local eHum = eChar:FindFirstChildOfClass("Humanoid")
-			if eRoot and eHum and eHum.Health > 0 then
-				local dMe = (eRoot.Position - rootPos).Magnitude
-				if dMe <= bestDist then
-					bestDist = dMe
-					bestChar = eChar
+		if plr ~= lp and plr.Character then
+			local eHrp = plr.Character:FindFirstChild("HumanoidRootPart")
+			local eHum = plr.Character:FindFirstChildOfClass("Humanoid")
+			if eHrp and eHum and eHum.Health > 0 then
+				local distToEnemy = (eHrp.Position - myPos).Magnitude
+				if distToEnemy <= bestDist and (currentTarget == lp.UserId or currentTarget == plr.UserId) then
+					bestDist = distToEnemy
+					bestChar = plr.Character
 					bestHum = eHum
-					bestRoot = eRoot
 				end
 			end
 		end
 	end
 
-	cachedEnemyChar = bestChar
-	cachedEnemyHum = bestHum
-	cachedEnemyRoot = bestRoot
-	cachedEnemyDist = bestChar and bestDist or nil
-	return (bestChar ~= nil), bestChar, bestHum, bestRoot, cachedEnemyDist
+	return bestChar, bestHum
 end
 
-local function resolveBallTarget(obj)
-	if not obj then
-		return nil
+local function isClashSituation(myPos, ballPos, ping)
+	local dynamicBallLimit = clashBallDistance + (ping * 40)
+	if (ballPos - myPos).Magnitude > dynamicBallLimit then
+		return false, nil, nil
 	end
-	if obj:IsA("BasePart") then
-		if obj.Size.Magnitude > 0.05 then
-			return obj
-		end
-		return nil
-	end
-	if obj:IsA("Model") then
-		if obj.PrimaryPart and obj.PrimaryPart:IsA("BasePart") then
-			return obj.PrimaryPart
-		end
-		return obj:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return obj:FindFirstChildWhichIsA("BasePart", true)
+	local eChar, eHum = findClashEnemy(myPos)
+	return (eChar ~= nil), eChar, eHum
 end
 
-local function findGameBall(now)
-	if (now - lastBallSearchTick) < 0.04 and cachedBallPart and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(Workspace) then
-		return cachedBallPart
-	end
-	lastBallSearchTick = now
-
-	local directBall = Workspace:FindFirstChild("GameBall")
-	local p = resolveBallTarget(directBall)
-	if not p then
-		local deepBall = Workspace:FindFirstChild("GameBall", true)
-		p = resolveBallTarget(deepBall)
-	end
-
-	cachedBallPart = p
-	return p
-end
-
--- RenderStepped: mengunci badan + kamera ke satu musuh terdekat yang terkunci sejak pukulan pertama clash
+-- RenderStepped: mengunci badan + kamera ke musuh saat clash aktif
 RunService.RenderStepped:Connect(function()
 	if not isAutoLookClashEnabled or not isClashLockedOn or not isClashCurrentlyActive then
 		restoreAutoRotate()
 		return
 	end
 
-	local char = player.Character
+	local char = lp.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	if not char or not hum or not root or hum.Health <= 0 then
@@ -871,8 +733,7 @@ RunService.RenderStepped:Connect(function()
 	local flatTarget = Vector3.new(ePos.X, rootPos.Y, ePos.Z)
 	if (flatTarget - rootPos).Magnitude > 0.20 then
 		local lookDir = (flatTarget - rootPos).Unit
-		local currentLook = root.CFrame.LookVector
-		local blendedDir = currentLook:Lerp(lookDir, alpha)
+		local blendedDir = root.CFrame.LookVector:Lerp(lookDir, alpha)
 		if blendedDir.Magnitude > 0.001 then
 			blendedDir = blendedDir.Unit
 		else
@@ -881,7 +742,7 @@ RunService.RenderStepped:Connect(function()
 		root.CFrame = CFrame.lookAt(rootPos, rootPos + blendedDir)
 	end
 
-	local cam = Workspace.CurrentCamera
+	local cam = WS.CurrentCamera
 	if cam then
 		local camPos = cam.CFrame.Position
 		local aimPos = ePos + Vector3.new(0, 1.2, 0)
@@ -901,200 +762,167 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
-RunService.Heartbeat:Connect(function()
-	local now = os.clock()
-	runPeriodicSessionMaintenance(now)
+local function bind(ch)
+	if not (ch and ch.Parent) then return end
+	local myId = bindId
+	local hrp = ch:FindFirstChild("HumanoidRootPart") or ch:WaitForChild("HumanoidRootPart", 9e9)
+	if myId ~= bindId or not (hrp and hrp.Parent) then return end
 
-	if not isEnabled and not isClashEnabled and not isManualSpamActive and not isBallEspEnabled and not isParryRingEnabled then
-		isClashCurrentlyActive = false
-		restoreAutoRotate()
-		updateBallEsp(nil, math.huge, now)
-		hideParryRing()
-		return
-	end
-
-	local char = player.Character
-	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not root or not humanoid or humanoid.Health <= 0 then
-		lastCharRef = char
-		isManualSpamActive = false
-		refreshManualSpamUI()
-		resetAllTracking()
-		updateBallEsp(nil, math.huge, now)
-		hideParryRing()
-		return
-	end
-
-	if char ~= lastCharRef then
-		lastCharRef = char
-		isManualSpamActive = false
-		refreshManualSpamUI()
-		resetAllTracking()
-		if isFpsBoosterEnabled then
-			fpsBoosterApplied = false
-			applyFpsBooster(true)
-		end
-	end
-
-	local rootPos = root.Position
-	local absPos = spamCircleBtn.AbsolutePosition
-	local absSize = spamCircleBtn.AbsoluteSize
-	local tapX = absPos.X + (absSize.X * 0.5)
-	local tapY = absPos.Y + (absSize.Y * 0.5)
-
-	local ball = findGameBall(now)
-	local ballExists = (ball ~= nil and ball.Parent ~= nil)
-	local ballPos = ballExists and ball.Position or nil
+	local lastPos, lastT
 	local vel = Vector3.zero
-	local dist = ballExists and (rootPos - ballPos).Magnitude or math.huge
-	local movingToward = false
-	local dynamicDist = computeDynamicParryDist(smoothBallSpeed)
+	local tau = 0.05
+	local ping = 0
+	local pingAt = 0
+	local ball, ballAt = nil, 0
+	local mainConn
 
-	if ballExists then
-		missingBallSince = nil
-		latestBallDist = dist
-	else
-		latestBallDist = nil
-		if missingBallSince == nil then
-			missingBallSince = now
+	mainConn = RunService.Heartbeat:Connect(function(dt)
+		if myId ~= bindId or not (ch.Parent and hrp.Parent) then
+			if mainConn then mainConn:Disconnect() end
+			return
 		end
-	end
 
-	updateBallEsp(ball, dist, now)
-	updateParryRing(char, root, rootPos)
-
-	if isManualSpamActive then
-		isClashCurrentlyActive = false
-		restoreAutoRotate()
-		if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
-			lastManualSpamTick = now
-			triggerManualSpamStep(tapX, tapY, now)
+		local now = os.clock()
+		if (now - lastCleanupTick) >= SESSION_CLEANUP_INTERVAL then
+			lastCleanupTick = now
+			cachedTouchTap = nil
+			lastTouchTapSearch = 0
 		end
-		return
-	end
 
-	if ballExists then
-		local ballChanged = (ball ~= lastBallRef)
-
-		if ballChanged then
-			local initSpeed = ball.AssemblyLinearVelocity.Magnitude
-			lastBallRef = ball
-			resetParryOnly(initSpeed)
-			prevBallPos = ballPos
-			prevBallTick = now
-			dist = (rootPos - ballPos).Magnitude
-			latestBallDist = dist
-			dynamicDist = computeDynamicParryDist(smoothBallSpeed)
-			movingToward = (dist <= dynamicDist)
-		else
-			local toPlayer = rootPos - ballPos
-			dist = toPlayer.Magnitude
-			latestBallDist = dist
-
-			vel = ball.AssemblyLinearVelocity
-			if prevBallPos and prevBallTick then
-				local dt = math.max(now - prevBallTick, 0.001)
-				local posVel = (ballPos - prevBallPos) / dt
-				if vel.Magnitude < posVel.Magnitude then
-					vel = posVel
-				end
-			end
-			prevBallPos = ballPos
-			prevBallTick = now
-
-			smoothBallSpeed = smoothBallSpeed * 0.35 + vel.Magnitude * 0.65
-			dynamicDist = computeDynamicParryDist(smoothBallSpeed)
-
-			local dotToMe = (dist > 0.01 and vel.Magnitude > 1.0) and vel.Unit:Dot(toPlayer.Unit) or 0
-			local dirThreshold = (smoothBallSpeed >= HIGH_SPEED_THRESHOLD) and 0.25 or 0.32
-			local closingIn = (prevDist == nil) or (dist < (prevDist - 0.2))
-			movingToward = (dotToMe > dirThreshold) or closingIn
-
-			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 2.0)
-			prevDist = dist
-
-			if hasParriedThisTurn then
-				local elapsedLock = now - parryLockTime
-				if (elapsedLock >= PARRY_LOCK_MIN_TIME and movingAwaySoft and dotToMe < -0.25)
-					or (elapsedLock >= PARRY_MAX_STUCK_TIME) then
-					hasParriedThisTurn = false
-				end
-			end
+		if now - pingAt >= 1 then
+			pingAt = now
+			local ok, val = pcall(function() return lp:GetNetworkPing() end)
+			if ok and type(val) == "number" then ping = val end
 		end
-	else
-		lastBallRef = nil
-		resetParryOnly(0)
-		if missingBallSince and (now - missingBallSince) >= 0.45 then
-			clearClashLock()
+
+		local absPos = spamCircleBtn.AbsolutePosition
+		local absSize = spamCircleBtn.AbsoluteSize
+		local tapX = absPos.X + (absSize.X * 0.5)
+		local tapY = absPos.Y + (absSize.Y * 0.5)
+
+		if isManualSpamActive then
+			isClashCurrentlyActive = false
+			restoreAutoRotate()
+			if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
+				lastManualSpamTick = now
+				triggerManualSpamStep(tapX, tapY, now)
+			end
+			return
 		end
-	end
 
-	if isClashEnabled then
-		local hasEnemy, eChar, eHum = findClosestClashEnemy(rootPos, now, char)
+		if not (ball and ball.Parent) or now - ballAt >= 0.03 then
+			ball = getBall()
+			ballAt = now
+		end
 
-		if isClashLockedOn then
-			local lockExpired = (now >= clashHoldUntil) or (not ballExists) or (dist > CLASH_BALL_EXIT_DIST)
-			local lockedDeadOrFar = (not lockedEnemyChar) or (not lockedEnemyChar.Parent) or (not lockedEnemyHum) or (lockedEnemyHum.Health <= 0)
-			if not lockedDeadOrFar then
-				local lRoot = lockedEnemyChar:FindFirstChild("HumanoidRootPart")
-				if not lRoot or ((lRoot.Position - rootPos).Magnitude > CLASH_LOCKED_ENEMY_MAX_DIST) then
-					lockedDeadOrFar = true
-				end
-			end
-
-			if lockedDeadOrFar and hasEnemy and ballExists and (dist <= CLASH_BALL_EXIT_DIST) and (now < clashHoldUntil) then
-				lockedEnemyChar = eChar
-				lockedEnemyHum = eHum
-				lockedDeadOrFar = false
-			end
-
-			if lockExpired or lockedDeadOrFar then
+		if not (ball and ball.Parent) then
+			updateBallEsp(nil, math.huge, now)
+			updateParryRing(ch, hrp, hrp.Position, 0)
+			hasParriedThisTurn = false
+			lastParriedBall = nil
+			spamAcc = 0
+			spamLast = 0
+			if isClashLockedOn and now >= clashHoldUntil then
 				clearClashLock()
 			end
-		end
-
-		local effectiveTriggerDist = math.max(CLASH_BALL_TRIGGER_DIST, 52)
-		if not isClashLockedOn and hasEnemy and ballExists and (dist <= effectiveTriggerDist) then
-			isClashLockedOn = true
-			lockedEnemyChar = eChar
-			lockedEnemyHum = eHum
-			clashHoldUntil = now + CLASH_HOLD_TIME
-			isClashCurrentlyActive = true
-			lastClashTick = now
-			triggerClashStep(now)
 			return
-		elseif isClashLockedOn and ballExists and (dist <= CLASH_BALL_EXIT_DIST) then
+		end
+
+		local myPos = hrp.Position
+		local bp = ball.Position
+		local off = myPos - bp
+		local distance = off.Magnitude
+
+		updateBallEsp(ball, distance, now)
+
+		local okVel, av = pcall(function() return ball.AssemblyLinearVelocity end)
+		if okVel and typeof(av) == "Vector3" and av.Magnitude > 0.1 then
+			vel = av
+			lastPos = bp
+			lastT = now
+		else
+			if lastPos and lastT then
+				local dtt = now - lastT
+				if dtt > 0 then
+					local raw = (bp - lastPos) / dtt
+					local frameDt = type(dt) == "number" and math.max(dt, 1 / 240) or 1 / 60
+					vel = vel + (raw - vel) * (frameDt / (tau + frameDt))
+				end
+			end
+			lastPos = bp
+			lastT = now
+		end
+
+		smoothBallSpeed = vel.Magnitude
+		updateParryRing(ch, hrp, myPos, smoothBallSpeed)
+
+		local currentTarget = WS:GetAttribute("GameBallTarget")
+		local isTargetMe = (currentTarget == lp.UserId)
+
+		if hasParriedThisTurn then
+			local elapsedSinceParry = now - lastParryTime
+			if distance > 55 or (elapsedSinceParry >= parryMinLockDuration and not isTargetMe) then
+				hasParriedThisTurn = false
+			end
+		end
+
+		-- PRIORITAS 1: Auto Clash via TouchTap
+		local clashNow, eChar, eHum = isClashSituation(myPos, bp, ping)
+		if clashNow then
+			hasParriedThisTurn = true
+			isClashLockedOn = true
+			isClashCurrentlyActive = true
 			clashHoldUntil = now + CLASH_HOLD_TIME
-		end
+			if eChar and eHum then
+				lockedEnemyChar = eChar
+				lockedEnemyHum = eHum
+			end
 
-		local activeClash = isClashLockedOn
-			and ballExists
-			and (dist <= CLASH_BALL_EXIT_DIST)
-			and (now < clashHoldUntil)
+			local add = (spamLast > 0) and (now - spamLast) or (type(dt) == "number" and dt or 0)
+			spamLast = now
 
-		isClashCurrentlyActive = activeClash
-		if not activeClash then
-			restoreAutoRotate()
-		end
-
-		if activeClash then
-			if (now - lastClashTick) >= CLASH_COOLDOWN then
-				lastClashTick = now
-				triggerClashStep(now)
+			if type(dt) == "number" and dt > add and dt < 0.25 then add = dt end
+			if add < 0 then add = 0 elseif add > spamStep * spamBurst then add = spamStep * spamBurst end
+			spamAcc = math.min(spamAcc + add, spamStep * spamBurst)
+			local sent = 0
+			while spamAcc >= spamStep and sent < spamBurst do
+				spamAcc = spamAcc - spamStep
+				sent = sent + 1
+				fireTouchTap(now)
 			end
 			return
+		else
+			spamAcc = 0
+			spamLast = 0
+			if isClashLockedOn and (now >= clashHoldUntil or distance > (clashBallDistance + ping * 40 + 25)) then
+				clearClashLock()
+			else
+				isClashCurrentlyActive = false
+				restoreAutoRotate()
+			end
 		end
-	else
-		clearClashLock()
-	end
 
-	if isEnabled and ballExists and not hasParriedThisTurn and movingToward and dist <= dynamicDist and (now - lastParryTick) >= PARRY_COOLDOWN then
-		hasParriedThisTurn = true
-		parryLockTime = now
-		lastParryTick = now
-		triggerDeflectOnce(tapX, tapY, now)
-	end
+		-- PRIORITAS 2: Auto Parry Normal (1x hit via TouchTap)
+		if not isEnabled or not isTargetMe or hasParriedThisTurn then return end
+		local speed = smoothBallSpeed
+		local approaching = distance > 0 and vel:Dot(off) > 0
+		local parryRadius = computeParryRadius(speed, ping)
+		if approaching and speed > 5 and distance <= parryRadius then
+			sendSingleParry(ball, now, tapX, tapY)
+		end
+	end)
+end
+
+lp.CharacterAdded:Connect(function(ch)
+	bindId = bindId + 1
+	clearClashLock()
+	hasParriedThisTurn = false
+	lastParriedBall = nil
+	task.defer(bind, ch)
 end)
+
+if lp.Character then
+	task.defer(bind, lp.Character)
+end
 
 refreshManualSpamUI()
