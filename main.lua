@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Fast GameBall Refresh & Clean Update Reset)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Long-Session Anti-Stale & Periodic State Cleanup)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -44,7 +44,8 @@ local HIGH_SPEED_THRESHOLD = 65
 local HIGH_SPEED_EXTRA_LEAD = 10
 local PARRY_COOLDOWN = 0.18
 local PARRY_LOCK_MIN_TIME = 0.14
-local PARRY_MAX_STUCK_TIME = 0.45
+local PARRY_MAX_STUCK_TIME = 0.35
+local SESSION_CLEANUP_INTERVAL = 60.0
 local analogDeadzoneRadius = 190
 
 -- Pengaturan Auto Clash (Exit dist 85 & Hold time 15.0s + SpamBurst 4 & SpamStep 40)
@@ -88,6 +89,7 @@ local lastManualSpamTick = 0
 local lastEnemyCheckTick = 0
 local lastBallSearchTick = 0
 local lastEspUpdateTick = 0
+local lastCleanupTick = os.clock()
 local missingBallSince = nil
 local cachedBallPart = nil
 local cachedEnemyChar = nil
@@ -327,6 +329,38 @@ local function resetAllTracking()
 	cachedEnemyHum = nil
 	cachedEnemyRoot = nil
 	cachedEnemyDist = nil
+end
+
+local function runPeriodicSessionMaintenance(now)
+	if (now - lastCleanupTick) < SESSION_CLEANUP_INTERVAL then
+		return
+	end
+	lastCleanupTick = now
+
+	-- Refresh referensi TouchTap & bersihkan cache stale untuk sesi panjang (10+ menit)
+	touchTapEvent = nil
+	lastTouchTapSearchTick = 0
+	cachedBallPart = nil
+	lastBallSearchTick = 0
+	cachedEnemyChar = nil
+	cachedEnemyHum = nil
+	cachedEnemyRoot = nil
+	cachedEnemyDist = nil
+	hasParriedThisTurn = false
+
+	if isClashLockedOn and (now >= clashHoldUntil or not lockedEnemyChar or not lockedEnemyChar.Parent) then
+		clearClashLock()
+	end
+
+	if isFpsBoosterEnabled then
+		pcall(function()
+			for _, obj in ipairs(Workspace:GetDescendants()) do
+				if obj:IsA("Explosion") then
+					destroyExplosionObject(obj)
+				end
+			end
+		end)
+	end
 end
 
 local function getTouchTapEvent(now)
@@ -843,10 +877,13 @@ local function resolveBallTarget(obj)
 		return nil
 	end
 	if obj:IsA("BasePart") then
-		return obj
+		if obj.Size.Magnitude > 0.05 then
+			return obj
+		end
+		return nil
 	end
 	if obj:IsA("Model") then
-		if obj.PrimaryPart then
+		if obj.PrimaryPart and obj.PrimaryPart:IsA("BasePart") then
 			return obj.PrimaryPart
 		end
 		return obj:FindFirstChildWhichIsA("BasePart", true)
@@ -854,12 +891,12 @@ local function resolveBallTarget(obj)
 	return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Refresh GameBall lebih cepat agar bola yang sering diperbarui langsung terdeteksi
+-- Pencarian GameBall terarah + interval refresh yang aman untuk sesi panjang
 local function findGameBall(now)
 	local cacheValid = cachedBallPart
 		and cachedBallPart.Parent
 		and cachedBallPart:IsDescendantOf(Workspace)
-		and ((now - lastBallSearchTick) < 0.08)
+		and ((now - lastBallSearchTick) < 0.12)
 
 	if cacheValid then
 		return cachedBallPart
@@ -867,8 +904,13 @@ local function findGameBall(now)
 
 	lastBallSearchTick = now
 
-	local gameBallObj = Workspace:FindFirstChild("GameBall") or Workspace:FindFirstChild("GameBall", true)
-	local p = resolveBallTarget(gameBallObj)
+	local directBall = Workspace:FindFirstChild("GameBall")
+	local p = resolveBallTarget(directBall)
+	if not p then
+		local deepBall = Workspace:FindFirstChild("GameBall", true)
+		p = resolveBallTarget(deepBall)
+	end
+
 	if p then
 		cachedBallPart = p
 		return p
@@ -956,6 +998,7 @@ end)
 
 RunService.Heartbeat:Connect(function()
 	local now = os.clock()
+	runPeriodicSessionMaintenance(now)
 
 	if not isEnabled and not isClashEnabled and not isManualSpamActive and not isBallEspEnabled and not isParryRingEnabled then
 		isClashCurrentlyActive = false
