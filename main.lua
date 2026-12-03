@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Long-Session Anti-Stale & Periodic State Cleanup)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Strict 1x Hit Auto Parry Fix)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -35,16 +35,16 @@ local Window = Rayfield:CreateWindow({
 local MainTab = Window:CreateTab("Main", 4483362458)
 local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
 
--- Pengaturan Auto Parry (Konsisten saat radius diubah & responsif untuk bola kencang)
+-- Pengaturan Auto Parry (Strict 1x pukul per bola datang)
 local isEnabled = true
 local MIN_SAFE_PARRY_DIST = 16
 local BASE_PARRY_DIST = 28
 local SPEED_LEAD_FACTOR = 0.14
 local HIGH_SPEED_THRESHOLD = 65
 local HIGH_SPEED_EXTRA_LEAD = 10
-local PARRY_COOLDOWN = 0.18
-local PARRY_LOCK_MIN_TIME = 0.14
-local PARRY_MAX_STUCK_TIME = 0.35
+local PARRY_COOLDOWN = 0.45
+local PARRY_LOCK_MIN_TIME = 0.40
+local PARRY_MAX_STUCK_TIME = 1.20
 local SESSION_CLEANUP_INTERVAL = 60.0
 local analogDeadzoneRadius = 190
 
@@ -337,7 +337,6 @@ local function runPeriodicSessionMaintenance(now)
 	end
 	lastCleanupTick = now
 
-	-- Refresh referensi TouchTap & bersihkan cache stale untuk sesi panjang (10+ menit)
 	touchTapEvent = nil
 	lastTouchTapSearchTick = 0
 	cachedBallPart = nil
@@ -659,7 +658,7 @@ MainTab:CreateSlider({
 
 MainTab:CreateSlider({
 	Name = "Cooldown Parry",
-	Range = {0.05, 2.00},
+	Range = {0.15, 2.00},
 	Increment = 0.05,
 	Suffix = "s",
 	CurrentValue = PARRY_COOLDOWN,
@@ -1107,16 +1106,17 @@ RunService.Heartbeat:Connect(function()
 			movingToward = (dotToMe > dirThreshold) or (prevDist ~= nil and dist < (prevDist - 0.6))
 
 			local movingAwayHard = (prevDist ~= nil) and (dist > prevDist + 22.0)
-			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 1.2)
+			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 2.0)
 			prevDist = dist
 
 			if isClashLockedOn and movingAwayHard and (dotToMe < -0.65) then
 				clearClashLock()
 			end
 
+			-- Strict 1x hit: baru reset setelah cooldown selesai DAN bola benar-benar berbalik arah menjauh
 			if hasParriedThisTurn then
 				local elapsedLock = now - parryLockTime
-				if (elapsedLock >= PARRY_LOCK_MIN_TIME and (dist > (dynamicDist + 10) or (movingAwaySoft and dotToMe <= 0.15)))
+				if (elapsedLock >= PARRY_LOCK_MIN_TIME and movingAwaySoft and dotToMe < -0.25)
 					or (elapsedLock >= PARRY_MAX_STUCK_TIME) then
 					hasParriedThisTurn = false
 				end
