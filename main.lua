@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, SpamBurst = 3)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Target Lock Removed, SpamBurst 4, Interval 0.001)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -48,15 +48,15 @@ local PARRY_MAX_STUCK_TIME = 1.05
 local SESSION_CLEANUP_INTERVAL = 60.0
 local analogDeadzoneRadius = 190
 
--- Pengaturan Auto Clash (Exit dist 85 & Hold time 15.0s + SpamBurst 3 & SpamStep 40)
+-- Pengaturan Auto Clash (Exit dist 95 & Hold time 15.0s + SpamBurst 4 & SpamStep 40)
 local isClashEnabled = true
-local CLASH_BALL_TRIGGER_DIST = 42
-local CLASH_BALL_EXIT_DIST = 85
-local CLASH_ENEMY_DIST = 45
-local CLASH_LOCKED_ENEMY_MAX_DIST = 85
+local CLASH_BALL_TRIGGER_DIST = 52
+local CLASH_BALL_EXIT_DIST = 95
+local CLASH_ENEMY_DIST = 55
+local CLASH_LOCKED_ENEMY_MAX_DIST = 105
 local CLASH_HOLD_TIME = 15.0
-local CLASH_COOLDOWN = 0.002
-local SpamBurst = 3
+local CLASH_COOLDOWN = 0.001
+local SpamBurst = 4
 local SpamStep = 40
 
 -- Pengaturan Auto Spam Manual (Tombol Bulat 100x100)
@@ -69,7 +69,6 @@ local isBallEspEnabled = true
 local isAutoLookClashEnabled = false
 local autoLookSmoothness = 0.35
 local isParryRingEnabled = false
-local isTargetLockIndicatorEnabled = true
 
 -- Pengaturan FPS Booster
 local isFpsBoosterEnabled = false
@@ -148,36 +147,6 @@ ballEspLabel.TextStrokeTransparency = 0.15
 ballEspLabel.TextSize = 24
 ballEspLabel.Font = Enum.Font.GothamBlack
 ballEspLabel.Parent = ballEspGui
-
--- Target Lock Indicator (Highlight ringan pada lawan yang sedang dikunci saat clash)
-local targetHighlight = Instance.new("Highlight")
-targetHighlight.Name = "PhantomBallClashTargetHighlight"
-targetHighlight.FillColor = Color3.fromRGB(255, 85, 85)
-targetHighlight.OutlineColor = Color3.fromRGB(255, 210, 90)
-targetHighlight.FillTransparency = 0.72
-targetHighlight.OutlineTransparency = 0.10
-targetHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-targetHighlight.Enabled = false
-
-local function clearTargetLockIndicator()
-	targetHighlight.Enabled = false
-	targetHighlight.Adornee = nil
-end
-
-local function updateTargetLockIndicator(active, enemyChar, enemyHum)
-	if not active or not isTargetLockIndicatorEnabled or not enemyChar or not enemyChar.Parent or not enemyHum or enemyHum.Health <= 0 then
-		clearTargetLockIndicator()
-		return
-	end
-
-	if targetHighlight.Parent ~= playerGui then
-		targetHighlight.Parent = playerGui
-	end
-	if targetHighlight.Adornee ~= enemyChar then
-		targetHighlight.Adornee = enemyChar
-	end
-	targetHighlight.Enabled = true
-end
 
 -- Visual Ring Radius Auto Parry Saja
 local existingRing = Workspace:FindFirstChild("PhantomBallParryRing")
@@ -308,7 +277,6 @@ local function clearClashLock()
 	clashHoldUntil = 0
 	lockedEnemyChar = nil
 	lockedEnemyHum = nil
-	clearTargetLockIndicator()
 	restoreAutoRotate()
 end
 
@@ -431,7 +399,7 @@ local function triggerDeflectOnce(tapX, tapY, now)
 	end
 end
 
--- Clash Pintar: SpamBurst 3 x SpamStep 40 via TouchTap murni
+-- Clash Pintar: SpamBurst 4 x SpamStep 40 via TouchTap murni
 local function triggerClashStep(now)
 	local tt = getTouchTapEvent(now)
 	if not tt then
@@ -678,8 +646,8 @@ MainTab:CreateSlider({
 	Flag = "ClashEnemyDistSlider",
 	Callback = function(Value)
 		CLASH_ENEMY_DIST = Value
-		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 40) then
-			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 40
+		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 50) then
+			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 50
 		end
 	end
 })
@@ -720,7 +688,7 @@ MainTab:CreateButton({
 })
 
 -- Kontrol Terpisah di Tab Enemy Lock when clashing Rayfield
-ClashLookTab:CreateSection("Clash Look & Target Lock")
+ClashLookTab:CreateSection("Clash Look")
 
 ClashLookTab:CreateToggle({
 	Name = "Auto Look Enemy (Clash Only)",
@@ -743,18 +711,6 @@ ClashLookTab:CreateSlider({
 	Flag = "AutoLookSmoothnessSlider",
 	Callback = function(Value)
 		autoLookSmoothness = Value
-	end
-})
-
-ClashLookTab:CreateToggle({
-	Name = "Target Lock Indicator",
-	CurrentValue = isTargetLockIndicatorEnabled,
-	Flag = "TargetLockIndicatorToggle",
-	Callback = function(Value)
-		isTargetLockIndicatorEnabled = Value
-		if not Value then
-			clearTargetLockIndicator()
-		end
 	end
 })
 
@@ -801,7 +757,7 @@ ClashLookTab:CreateToggle({
 
 -- Mencari musuh hidup terdekat di ronde aktif (selalu segar antar ronde)
 local function findClosestClashEnemy(rootPos, now, myChar)
-	local searchRadius = math.max(CLASH_ENEMY_DIST, 75)
+	local searchRadius = math.max(CLASH_ENEMY_DIST, 95)
 	if (now - lastEnemyCheckTick) < 0.05 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
 		local d = (cachedEnemyRoot.Position - rootPos).Magnitude
 		if d <= searchRadius then
@@ -954,7 +910,6 @@ RunService.Heartbeat:Connect(function()
 		restoreAutoRotate()
 		updateBallEsp(nil, math.huge, now)
 		hideParryRing()
-		clearTargetLockIndicator()
 		return
 	end
 
@@ -1012,7 +967,6 @@ RunService.Heartbeat:Connect(function()
 	if isManualSpamActive then
 		isClashCurrentlyActive = false
 		restoreAutoRotate()
-		clearTargetLockIndicator()
 		if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
 			lastManualSpamTick = now
 			triggerManualSpamStep(tapX, tapY, now)
@@ -1100,14 +1054,13 @@ RunService.Heartbeat:Connect(function()
 			end
 		end
 
-		local effectiveTriggerDist = math.max(CLASH_BALL_TRIGGER_DIST, 42)
+		local effectiveTriggerDist = math.max(CLASH_BALL_TRIGGER_DIST, 52)
 		if not isClashLockedOn and hasEnemy and ballExists and (dist <= effectiveTriggerDist) then
 			isClashLockedOn = true
 			lockedEnemyChar = eChar
 			lockedEnemyHum = eHum
 			clashHoldUntil = now + CLASH_HOLD_TIME
 			isClashCurrentlyActive = true
-			updateTargetLockIndicator(true, lockedEnemyChar, lockedEnemyHum)
 			lastClashTick = now
 			triggerClashStep(now)
 			return
@@ -1124,8 +1077,6 @@ RunService.Heartbeat:Connect(function()
 		if not activeClash then
 			restoreAutoRotate()
 		end
-
-		updateTargetLockIndicator(activeClash, lockedEnemyChar, lockedEnemyHum)
 
 		if activeClash then
 			if (now - lastClashTick) >= CLASH_COOLDOWN then
