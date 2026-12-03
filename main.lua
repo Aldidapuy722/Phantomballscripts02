@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBallTarget UserId + Strict 1x Parry + Clash via TouchTap)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBallTarget UserId + Strict 1x Parry + Clash via TouchTap + Settings 1, 2 & 3)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -15,7 +15,7 @@ local playerGui = lp:WaitForChild("PlayerGui")
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
-	Name = "Atomic Hub PB",
+	Name = "Atomic Rayfield Hub PB",
 	LoadingTitle = "Phantom Ball Automation",
 	LoadingSubtitle = "Thanks Using My Script",
 	ConfigurationSaving = {
@@ -25,7 +25,7 @@ local Window = Rayfield:CreateWindow({
 	KeySettings = {
 		Title = "Phantom Ball Key System",
 		Subtitle = "Enter Key to Continue",
-		Note = "Key: Atomic01",
+		Note = "Key Is : Atomic01",
 		FileName = "PhantomBallAtomicKey",
 		SaveKey = false,
 		GrabKeyFromSite = false,
@@ -33,8 +33,9 @@ local Window = Rayfield:CreateWindow({
 	}
 })
 
-local MainTab = Window:CreateTab("Main & Fps Booster", 4483362458)
-local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing & Esp Ball", 4483362458)
+local MainTab = Window:CreateTab("Main", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
+local SettingsTab = Window:CreateTab("Settings", 4483362458)
 
 -- Pengaturan Auto Parry Normal (1x Pukul, CD 0.25s untuk bola cepat via TouchTap)
 local isEnabled = true
@@ -44,6 +45,7 @@ local lastParriedBall = nil
 local parriedAtTick = 0
 local parryCooldown = 0.25
 local parryMinLockDuration = 0.48
+local baseLeadTime = 0.20
 local extraHitRange = 19
 local analogDeadzoneRadius = 190
 local SESSION_CLEANUP_INTERVAL = 60.0
@@ -54,7 +56,9 @@ local clashEnemyDistance = 24
 local clashBallDistance = 28
 local CLASH_LOCKED_ENEMY_MAX_DIST = 85
 local CLASH_HOLD_TIME = 15.0
-local spamStep = 1 / 40
+local ballSearchInterval = 0.03
+local spamStepRate = 40
+local spamStep = 1 / spamStepRate
 local spamBurst = 4
 local spamAcc = 0
 local spamLast = 0
@@ -64,7 +68,7 @@ local MANUAL_SPAM_INTERVAL = 0.001
 local isManualSpamGuiVisible = false
 local isManualSpamActive = false
 
--- Pengaturan Tab Enemy Lock when clashing
+-- Pengaturan Tab Enemy Lock When Clashing
 local isBallEspEnabled = true
 local isAutoLookClashEnabled = false
 local autoLookSmoothness = 0.35
@@ -166,7 +170,7 @@ local function updateBallEsp(ball, dist, now)
 end
 
 local function computeParryRadius(speed, ping)
-	local leadTime = math.clamp(0.20 + ping * 0.5, 0.24, 0.42)
+	local leadTime = math.clamp(baseLeadTime + ping * 0.5, 0.10, 0.55)
 	leadTime = math.floor(leadTime * 100 + 0.5) / 100
 	return math.clamp(speed * leadTime + 0.25 + extraHitRange, 10, 260)
 end
@@ -654,6 +658,112 @@ ClashLookTab:CreateToggle({
 	end
 })
 
+-- Tab Settings: 1. Setting Auto Parry, 2. Setting Auto Clash, 3. Setting Jarak & Deteksi Lanjutan
+SettingsTab:CreateSection("1. Setting Auto Parry")
+
+SettingsTab:CreateSlider({
+	Name = "Parry Lock Duration",
+	Range = {0.20, 1.00},
+	Increment = 0.02,
+	Suffix = "s",
+	CurrentValue = parryMinLockDuration,
+	Flag = "ParryLockDurationSlider",
+	Callback = function(Value)
+		parryMinLockDuration = Value
+	end
+})
+
+SettingsTab:CreateSlider({
+	Name = "Lead Time Factor",
+	Range = {0.10, 0.45},
+	Increment = 0.01,
+	Suffix = "s",
+	CurrentValue = baseLeadTime,
+	Flag = "BaseLeadTimeSlider",
+	Callback = function(Value)
+		baseLeadTime = Value
+	end
+})
+
+SettingsTab:CreateSlider({
+	Name = "Deadzone Analog",
+	Range = {120, 250},
+	Increment = 5,
+	Suffix = " px",
+	CurrentValue = analogDeadzoneRadius,
+	Flag = "AnalogDeadzoneSlider",
+	Callback = function(Value)
+		analogDeadzoneRadius = Value
+	end
+})
+
+SettingsTab:CreateSection("2. Setting Auto Clash")
+
+SettingsTab:CreateSlider({
+	Name = "Spam Burst",
+	Range = {1, 8},
+	Increment = 1,
+	Suffix = "x",
+	CurrentValue = spamBurst,
+	Flag = "ClashSpamBurstSlider",
+	Callback = function(Value)
+		spamBurst = Value
+		spamAcc = math.min(spamAcc, spamStep * spamBurst)
+	end
+})
+
+SettingsTab:CreateSlider({
+	Name = "Spam Step Rate",
+	Range = {20, 60},
+	Increment = 1,
+	Suffix = " hz",
+	CurrentValue = spamStepRate,
+	Flag = "ClashSpamStepRateSlider",
+	Callback = function(Value)
+		spamStepRate = math.max(Value, 1)
+		spamStep = 1 / spamStepRate
+		spamAcc = math.min(spamAcc, spamStep * spamBurst)
+	end
+})
+
+SettingsTab:CreateSlider({
+	Name = "Clash Hold Time",
+	Range = {3.0, 25.0},
+	Increment = 0.5,
+	Suffix = "s",
+	CurrentValue = CLASH_HOLD_TIME,
+	Flag = "ClashHoldTimeSlider",
+	Callback = function(Value)
+		CLASH_HOLD_TIME = Value
+	end
+})
+
+SettingsTab:CreateSection("3. Setting Jarak & Deteksi Lanjutan")
+
+SettingsTab:CreateSlider({
+	Name = "Max Clash Lock Distance",
+	Range = {40, 140},
+	Increment = 5,
+	Suffix = " studs",
+	CurrentValue = CLASH_LOCKED_ENEMY_MAX_DIST,
+	Flag = "MaxClashLockDistSlider",
+	Callback = function(Value)
+		CLASH_LOCKED_ENEMY_MAX_DIST = Value
+	end
+})
+
+SettingsTab:CreateSlider({
+	Name = "Ball Search Rate",
+	Range = {0.02, 0.15},
+	Increment = 0.01,
+	Suffix = "s",
+	CurrentValue = ballSearchInterval,
+	Flag = "BallSearchRateSlider",
+	Callback = function(Value)
+		ballSearchInterval = Value
+	end
+})
+
 -- ==========================================
 -- LOGIKA AUTO PARRY & AUTO CLASH
 -- ==========================================
@@ -733,7 +843,8 @@ RunService.RenderStepped:Connect(function()
 	local flatTarget = Vector3.new(ePos.X, rootPos.Y, ePos.Z)
 	if (flatTarget - rootPos).Magnitude > 0.20 then
 		local lookDir = (flatTarget - rootPos).Unit
-		local blendedDir = root.CFrame.LookVector:Lerp(lookDir, alpha)
+		local currentLook = root.CFrame.LookVector
+		local blendedDir = currentLook:Lerp(lookDir, alpha)
 		if blendedDir.Magnitude > 0.001 then
 			blendedDir = blendedDir.Unit
 		else
@@ -810,7 +921,7 @@ local function bind(ch)
 			return
 		end
 
-		if not (ball and ball.Parent) or now - ballAt >= 0.03 then
+		if not (ball and ball.Parent) or (now - ballAt) >= ballSearchInterval then
 			ball = getBall()
 			ballAt = now
 		end
