@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Balanced Parry Timing, Anti-Passby & Round 2 Responsiveness)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Next-Round Auto Clash Activation Fix)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -474,7 +474,7 @@ local function triggerManualSpamStep(tapX, tapY, now)
 	end
 end
 
--- Cek apakah bola benar-benar mengarah ke kita saat clash akan dimulai
+-- Cek apakah bola mengarah ke kita saat clash akan dimulai (responsif untuk ronde baru)
 local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentDistance)
 	if not ballPos or not rootPos then
 		return false
@@ -485,13 +485,13 @@ local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentD
 		return false
 	end
 
-	if ballVel and ballVel.Magnitude > 2.0 then
-		if ballVel.Unit:Dot(toMe.Unit) > 0.42 then
+	if ballVel and ballVel.Magnitude > 1.0 then
+		if ballVel.Unit:Dot(toMe.Unit) > 0.18 then
 			return true
 		end
 	end
 
-	if prevDistance and currentDistance < (prevDistance - 1.0) then
+	if prevDistance and currentDistance < prevDistance then
 		return true
 	end
 
@@ -836,16 +836,17 @@ end
 
 -- Mencari musuh paling dekat saat akan memulai clash (hanya dipakai sebelum lock aktif)
 local function findClosestClashEnemy(rootPos, now, myChar)
+	local searchRadius = math.max(CLASH_ENEMY_DIST, 45)
 	if (now - lastEnemyCheckTick) < 0.04 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
 		local d = (cachedEnemyRoot.Position - rootPos).Magnitude
-		if d <= CLASH_ENEMY_DIST then
+		if d <= searchRadius then
 			cachedEnemyDist = d
 			return true, cachedEnemyChar, cachedEnemyHum, cachedEnemyRoot, d
 		end
 	end
 	lastEnemyCheckTick = now
 
-	local bestChar, bestHum, bestRoot, bestDist = nil, nil, nil, CLASH_ENEMY_DIST
+	local bestChar, bestHum, bestRoot, bestDist = nil, nil, nil, searchRadius
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr.Character and plr.Character ~= myChar then
@@ -1072,13 +1073,15 @@ RunService.Heartbeat:Connect(function()
 
 	if ballExists then
 		local ballUpdatedOrRespawned = (ball ~= lastBallRef)
-			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 90)
+			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 75)
 			or (prevBallTick ~= nil and (now - prevBallTick) > 0.45)
 
 		if ballUpdatedOrRespawned then
 			local initSpeed = ball.AssemblyLinearVelocity.Magnitude
 			lastBallRef = ball
 			resetParryOnly(initSpeed)
+			clearClashLock()
+			cachedEnemyChar = nil
 			prevBallPos = ballPos
 			prevBallTick = now
 			dist = (rootPos - ballPos).Magnitude
@@ -1106,7 +1109,6 @@ RunService.Heartbeat:Connect(function()
 			local dotToMe = (dist > 0.01 and vel.Magnitude > 1.0) and vel.Unit:Dot(toPlayer.Unit) or 0
 			local dirThreshold = (smoothBallSpeed >= HIGH_SPEED_THRESHOLD) and 0.36 or 0.48
 			local closingIn = (prevDist ~= nil) and (dist < (prevDist - 0.9))
-			-- Cegah bola yang hanya lewat di samping memicu parry: arah ke pemain harus jelas
 			movingToward = (dotToMe > dirThreshold) and (closingIn or prevDist == nil)
 
 			local movingAwayHard = (prevDist ~= nil) and (dist > prevDist + 22.0)
@@ -1128,7 +1130,7 @@ RunService.Heartbeat:Connect(function()
 	else
 		lastBallRef = nil
 		resetParryOnly(0)
-		if missingBallSince and (now - missingBallSince) >= 0.35 then
+		if missingBallSince and (now - missingBallSince) >= 0.20 then
 			clearClashLock()
 		end
 	end
