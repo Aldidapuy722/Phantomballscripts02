@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Strict 1x Hit Auto Parry Fix)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Balanced Parry Timing, Anti-Passby & Round 2 Responsiveness)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -35,16 +35,16 @@ local Window = Rayfield:CreateWindow({
 local MainTab = Window:CreateTab("Main", 4483362458)
 local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
 
--- Pengaturan Auto Parry (Strict 1x pukul per bola datang)
+-- Pengaturan Auto Parry (Timing seimbang, anti bola lewat, responsif sejak ronde 2)
 local isEnabled = true
-local MIN_SAFE_PARRY_DIST = 16
-local BASE_PARRY_DIST = 28
-local SPEED_LEAD_FACTOR = 0.14
+local MIN_SAFE_PARRY_DIST = 15
+local BASE_PARRY_DIST = 24
+local SPEED_LEAD_FACTOR = 0.09
 local HIGH_SPEED_THRESHOLD = 65
-local HIGH_SPEED_EXTRA_LEAD = 10
-local PARRY_COOLDOWN = 0.45
-local PARRY_LOCK_MIN_TIME = 0.40
-local PARRY_MAX_STUCK_TIME = 1.20
+local HIGH_SPEED_EXTRA_LEAD = 5
+local PARRY_COOLDOWN = 0.42
+local PARRY_LOCK_MIN_TIME = 0.36
+local PARRY_MAX_STUCK_TIME = 1.10
 local SESSION_CLEANUP_INTERVAL = 60.0
 local analogDeadzoneRadius = 190
 
@@ -113,7 +113,7 @@ local lastTouchTapSearchTick = 0
 
 local function computeDynamicParryDist(speed)
 	local safeBase = math.max(BASE_PARRY_DIST, MIN_SAFE_PARRY_DIST)
-	local lead = speed * SPEED_LEAD_FACTOR
+	local lead = math.clamp(speed * SPEED_LEAD_FACTOR, 0, 14)
 	if speed >= HIGH_SPEED_THRESHOLD then
 		lead += HIGH_SPEED_EXTRA_LEAD
 	end
@@ -312,18 +312,18 @@ local function clearClashLock()
 	restoreAutoRotate()
 end
 
-local function resetParryOnly()
+local function resetParryOnly(initialSpeed)
 	hasParriedThisTurn = false
 	parryLockTime = 0
 	prevBallPos = nil
 	prevBallTick = nil
 	prevDist = nil
 	latestBallDist = nil
-	smoothBallSpeed = 0
+	smoothBallSpeed = initialSpeed or 0
 end
 
 local function resetAllTracking()
-	resetParryOnly()
+	resetParryOnly(0)
 	clearClashLock()
 	cachedEnemyChar = nil
 	cachedEnemyHum = nil
@@ -486,12 +486,12 @@ local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentD
 	end
 
 	if ballVel and ballVel.Magnitude > 2.0 then
-		if ballVel.Unit:Dot(toMe.Unit) > 0.35 then
+		if ballVel.Unit:Dot(toMe.Unit) > 0.42 then
 			return true
 		end
 	end
 
-	if prevDistance and currentDistance < (prevDistance - 0.8) then
+	if prevDistance and currentDistance < (prevDistance - 1.0) then
 		return true
 	end
 
@@ -646,7 +646,7 @@ MainTab:CreateToggle({
 
 MainTab:CreateSlider({
 	Name = "Parry Dist",
-	Range = {16, 75},
+	Range = {15, 75},
 	Increment = 1,
 	Suffix = " studs",
 	CurrentValue = BASE_PARRY_DIST,
@@ -1076,12 +1076,14 @@ RunService.Heartbeat:Connect(function()
 			or (prevBallTick ~= nil and (now - prevBallTick) > 0.45)
 
 		if ballUpdatedOrRespawned then
+			local initSpeed = ball.AssemblyLinearVelocity.Magnitude
 			lastBallRef = ball
-			resetParryOnly()
+			resetParryOnly(initSpeed)
 			prevBallPos = ballPos
 			prevBallTick = now
 			dist = (rootPos - ballPos).Magnitude
 			latestBallDist = dist
+			dynamicDist = computeDynamicParryDist(smoothBallSpeed)
 		else
 			local toPlayer = rootPos - ballPos
 			dist = toPlayer.Magnitude
@@ -1098,12 +1100,14 @@ RunService.Heartbeat:Connect(function()
 			prevBallPos = ballPos
 			prevBallTick = now
 
-			smoothBallSpeed = smoothBallSpeed * 0.50 + vel.Magnitude * 0.50
+			smoothBallSpeed = smoothBallSpeed * 0.35 + vel.Magnitude * 0.65
 			dynamicDist = computeDynamicParryDist(smoothBallSpeed)
 
-			local dotToMe = (dist > 0.01 and vel.Magnitude > 0.5) and vel.Unit:Dot(toPlayer.Unit) or 0
-			local dirThreshold = (smoothBallSpeed >= HIGH_SPEED_THRESHOLD) and 0.22 or 0.35
-			movingToward = (dotToMe > dirThreshold) or (prevDist ~= nil and dist < (prevDist - 0.6))
+			local dotToMe = (dist > 0.01 and vel.Magnitude > 1.0) and vel.Unit:Dot(toPlayer.Unit) or 0
+			local dirThreshold = (smoothBallSpeed >= HIGH_SPEED_THRESHOLD) and 0.36 or 0.48
+			local closingIn = (prevDist ~= nil) and (dist < (prevDist - 0.9))
+			-- Cegah bola yang hanya lewat di samping memicu parry: arah ke pemain harus jelas
+			movingToward = (dotToMe > dirThreshold) and (closingIn or prevDist == nil)
 
 			local movingAwayHard = (prevDist ~= nil) and (dist > prevDist + 22.0)
 			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 2.0)
@@ -1113,7 +1117,6 @@ RunService.Heartbeat:Connect(function()
 				clearClashLock()
 			end
 
-			-- Strict 1x hit: baru reset setelah cooldown selesai DAN bola benar-benar berbalik arah menjauh
 			if hasParriedThisTurn then
 				local elapsedLock = now - parryLockTime
 				if (elapsedLock >= PARRY_LOCK_MIN_TIME and movingAwaySoft and dotToMe < -0.25)
@@ -1124,7 +1127,7 @@ RunService.Heartbeat:Connect(function()
 		end
 	else
 		lastBallRef = nil
-		resetParryOnly()
+		resetParryOnly(0)
 		if missingBallSince and (now - missingBallSince) >= 0.35 then
 			clearClashLock()
 		end
