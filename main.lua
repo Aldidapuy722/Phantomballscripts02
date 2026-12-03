@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Continuous Multi-Round Parry & Clash Fix)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, SpamBurst = 3)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -48,15 +48,15 @@ local PARRY_MAX_STUCK_TIME = 1.05
 local SESSION_CLEANUP_INTERVAL = 60.0
 local analogDeadzoneRadius = 190
 
--- Pengaturan Auto Clash (Exit dist 85 & Hold time 15.0s + SpamBurst 4 & SpamStep 40)
+-- Pengaturan Auto Clash (Exit dist 85 & Hold time 15.0s + SpamBurst 3 & SpamStep 40)
 local isClashEnabled = true
-local CLASH_BALL_TRIGGER_DIST = 40
+local CLASH_BALL_TRIGGER_DIST = 42
 local CLASH_BALL_EXIT_DIST = 85
-local CLASH_ENEMY_DIST = 40
-local CLASH_LOCKED_ENEMY_MAX_DIST = 72
+local CLASH_ENEMY_DIST = 45
+local CLASH_LOCKED_ENEMY_MAX_DIST = 85
 local CLASH_HOLD_TIME = 15.0
-local CLASH_COOLDOWN = 0.001
-local SpamBurst = 4
+local CLASH_COOLDOWN = 0.002
+local SpamBurst = 3
 local SpamStep = 40
 
 -- Pengaturan Auto Spam Manual (Tombol Bulat 100x100)
@@ -346,11 +346,8 @@ local function runPeriodicSessionMaintenance(now)
 	cachedEnemyHum = nil
 	cachedEnemyRoot = nil
 	cachedEnemyDist = nil
+	lastEnemyCheckTick = 0
 	hasParriedThisTurn = false
-
-	if isClashLockedOn and (now >= clashHoldUntil or not lockedEnemyChar or not lockedEnemyChar.Parent) then
-		clearClashLock()
-	end
 
 	if isFpsBoosterEnabled then
 		pcall(function()
@@ -434,7 +431,7 @@ local function triggerDeflectOnce(tapX, tapY, now)
 	end
 end
 
--- Clash Pintar: SpamBurst 4 x SpamStep 40 via TouchTap murni
+-- Clash Pintar: SpamBurst 3 x SpamStep 40 via TouchTap murni
 local function triggerClashStep(now)
 	local tt = getTouchTapEvent(now)
 	if not tt then
@@ -473,34 +470,6 @@ local function triggerManualSpamStep(tapX, tapY, now)
 			fireSingleTouch(tapX, tapY)
 		end
 	end
-end
-
--- Cek apakah bola mengarah atau mendekat ke kita saat clash akan dimulai
-local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentDistance)
-	if not ballPos or not rootPos then
-		return false
-	end
-
-	if currentDistance <= CLASH_BALL_TRIGGER_DIST then
-		return true
-	end
-
-	local toMe = rootPos - ballPos
-	if toMe.Magnitude <= 0.01 then
-		return false
-	end
-
-	if ballVel and ballVel.Magnitude > 0.2 then
-		if ballVel.Unit:Dot(toMe.Unit) > 0.02 then
-			return true
-		end
-	end
-
-	if prevDistance and currentDistance <= prevDistance then
-		return true
-	end
-
-	return false
 end
 
 -- Update ESP angka jarak bola berwarna biru & pastikan terpasang ke bola aktif
@@ -694,8 +663,8 @@ MainTab:CreateSlider({
 	Flag = "ClashBallDistSlider",
 	Callback = function(Value)
 		CLASH_BALL_TRIGGER_DIST = Value
-		if CLASH_BALL_EXIT_DIST < (Value + 45) then
-			CLASH_BALL_EXIT_DIST = Value + 45
+		if CLASH_BALL_EXIT_DIST < (Value + 43) then
+			CLASH_BALL_EXIT_DIST = Value + 43
 		end
 	end
 })
@@ -709,8 +678,8 @@ MainTab:CreateSlider({
 	Flag = "ClashEnemyDistSlider",
 	Callback = function(Value)
 		CLASH_ENEMY_DIST = Value
-		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 32) then
-			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 32
+		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 40) then
+			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 40
 		end
 	end
 })
@@ -830,19 +799,10 @@ ClashLookTab:CreateToggle({
 	end
 })
 
--- Cek apakah musuh yang sudah di-lock sejak pukulan pertama clash masih hidup dan dalam jarak aman
-local function isLockedEnemyAliveAndNear(rootPos)
-	if not lockedEnemyChar or not lockedEnemyChar.Parent or not lockedEnemyHum or lockedEnemyHum.Health <= 0 then
-		return false
-	end
-	local eRoot = lockedEnemyChar:FindFirstChild("HumanoidRootPart")
-	return eRoot and ((eRoot.Position - rootPos).Magnitude <= CLASH_LOCKED_ENEMY_MAX_DIST) or false
-end
-
--- Mencari musuh paling dekat saat akan memulai clash (hanya dipakai sebelum lock aktif)
+-- Mencari musuh hidup terdekat di ronde aktif (selalu segar antar ronde)
 local function findClosestClashEnemy(rootPos, now, myChar)
-	local searchRadius = math.max(CLASH_ENEMY_DIST, 65)
-	if (now - lastEnemyCheckTick) < 0.04 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
+	local searchRadius = math.max(CLASH_ENEMY_DIST, 75)
+	if (now - lastEnemyCheckTick) < 0.05 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
 		local d = (cachedEnemyRoot.Position - rootPos).Magnitude
 		if d <= searchRadius then
 			cachedEnemyDist = d
@@ -896,7 +856,6 @@ local function resolveBallTarget(obj)
 	return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Pencarian GameBall fresh agar tidak tertahan bola ronde lama
 local function findGameBall(now)
 	if (now - lastBallSearchTick) < 0.04 and cachedBallPart and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(Workspace) then
 		return cachedBallPart
@@ -1062,16 +1021,12 @@ RunService.Heartbeat:Connect(function()
 	end
 
 	if ballExists then
-		local ballUpdatedOrRespawned = (ball ~= lastBallRef)
-			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 45)
-			or (prevBallTick ~= nil and (now - prevBallTick) > 0.30)
+		local ballChanged = (ball ~= lastBallRef)
 
-		if ballUpdatedOrRespawned then
+		if ballChanged then
 			local initSpeed = ball.AssemblyLinearVelocity.Magnitude
 			lastBallRef = ball
 			resetParryOnly(initSpeed)
-			clearClashLock()
-			cachedEnemyChar = nil
 			prevBallPos = ballPos
 			prevBallTick = now
 			dist = (rootPos - ballPos).Magnitude
@@ -1102,13 +1057,8 @@ RunService.Heartbeat:Connect(function()
 			local closingIn = (prevDist == nil) or (dist < (prevDist - 0.2))
 			movingToward = (dotToMe > dirThreshold) or closingIn
 
-			local movingAwayHard = (prevDist ~= nil) and (dist > prevDist + 22.0)
 			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 2.0)
 			prevDist = dist
-
-			if isClashLockedOn and movingAwayHard and (dotToMe < -0.65) then
-				clearClashLock()
-			end
 
 			if hasParriedThisTurn then
 				local elapsedLock = now - parryLockTime
@@ -1121,40 +1071,51 @@ RunService.Heartbeat:Connect(function()
 	else
 		lastBallRef = nil
 		resetParryOnly(0)
-		if missingBallSince and (now - missingBallSince) >= 0.08 then
+		if missingBallSince and (now - missingBallSince) >= 0.45 then
 			clearClashLock()
 		end
 	end
 
 	if isClashEnabled then
-		local ballOutOfRange = (not ballExists) or (dist > CLASH_BALL_EXIT_DIST)
-		local enemyInvalid = isClashLockedOn and (not isLockedEnemyAliveAndNear(rootPos))
+		local hasEnemy, eChar, eHum = findClosestClashEnemy(rootPos, now, char)
 
-		if isClashLockedOn and (enemyInvalid or ballOutOfRange or now >= clashHoldUntil) then
-			clearClashLock()
-		end
+		if isClashLockedOn then
+			local lockExpired = (now >= clashHoldUntil) or (not ballExists) or (dist > CLASH_BALL_EXIT_DIST)
+			local lockedDeadOrFar = (not lockedEnemyChar) or (not lockedEnemyChar.Parent) or (not lockedEnemyHum) or (lockedEnemyHum.Health <= 0)
+			if not lockedDeadOrFar then
+				local lRoot = lockedEnemyChar:FindFirstChild("HumanoidRootPart")
+				if not lRoot or ((lRoot.Position - rootPos).Magnitude > CLASH_LOCKED_ENEMY_MAX_DIST) then
+					lockedDeadOrFar = true
+				end
+			end
 
-		if not isClashLockedOn then
-			local hasEnemy, eChar, eHum = findClosestClashEnemy(rootPos, now, char)
-			local aimedAtMe = ballExists and isBallAimedAtMe(ballPos, vel, rootPos, prevDist, dist)
-
-			if hasEnemy and ballExists and aimedAtMe and (dist <= (CLASH_BALL_TRIGGER_DIST + 12)) then
-				isClashLockedOn = true
+			if lockedDeadOrFar and hasEnemy and ballExists and (dist <= CLASH_BALL_EXIT_DIST) and (now < clashHoldUntil) then
 				lockedEnemyChar = eChar
 				lockedEnemyHum = eHum
-				clashHoldUntil = now + CLASH_HOLD_TIME
-				isClashCurrentlyActive = true
-				updateTargetLockIndicator(true, lockedEnemyChar, lockedEnemyHum)
-				lastClashTick = now
-				triggerClashStep(now)
-				return
+				lockedDeadOrFar = false
 			end
-		elseif isLockedEnemyAliveAndNear(rootPos) and ballExists and (dist <= CLASH_BALL_EXIT_DIST) then
+
+			if lockExpired or lockedDeadOrFar then
+				clearClashLock()
+			end
+		end
+
+		local effectiveTriggerDist = math.max(CLASH_BALL_TRIGGER_DIST, 42)
+		if not isClashLockedOn and hasEnemy and ballExists and (dist <= effectiveTriggerDist) then
+			isClashLockedOn = true
+			lockedEnemyChar = eChar
+			lockedEnemyHum = eHum
+			clashHoldUntil = now + CLASH_HOLD_TIME
+			isClashCurrentlyActive = true
+			updateTargetLockIndicator(true, lockedEnemyChar, lockedEnemyHum)
+			lastClashTick = now
+			triggerClashStep(now)
+			return
+		elseif isClashLockedOn and ballExists and (dist <= CLASH_BALL_EXIT_DIST) then
 			clashHoldUntil = now + CLASH_HOLD_TIME
 		end
 
 		local activeClash = isClashLockedOn
-			and isLockedEnemyAliveAndNear(rootPos)
 			and ballExists
 			and (dist <= CLASH_BALL_EXIT_DIST)
 			and (now < clashHoldUntil)
