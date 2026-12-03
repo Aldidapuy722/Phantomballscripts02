@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, GameBallTarget UserId + Strict 1x Parry + Clash via TouchTap + Settings 1, 2 & 3)
+-- LocalScript: Phantom Ball (Rayfield UI - No Key, GameBallTarget UserId + Strict 1x Parry + Clash via TouchTap)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -11,26 +11,17 @@ local lp = Players.LocalPlayer
 local WS = Workspace
 local playerGui = lp:WaitForChild("PlayerGui")
 
--- Muat UI Rayfield standar yang stabil di executor mobile
+-- Muat UI Rayfield tanpa Key System
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
-	Name = "Atomic Rayfield Hub PB",
+	Name = "Phantom Ball Menu",
 	LoadingTitle = "Phantom Ball Automation",
 	LoadingSubtitle = "Thanks Using My Script",
 	ConfigurationSaving = {
 		Enabled = false
 	},
-	KeySystem = true,
-	KeySettings = {
-		Title = "Phantom Ball Key System",
-		Subtitle = "Enter Key to Continue",
-		Note = "Key Is : Atomic01",
-		FileName = "PhantomBallAtomicKey",
-		SaveKey = false,
-		GrabKeyFromSite = false,
-		Key = {"Atomic01"}
-	}
+	KeySystem = false -- Key System dimatikan total
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
