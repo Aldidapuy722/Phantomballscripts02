@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Next-Round Clash Trigger & Parry Sync Fix)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Continuous Multi-Round Parry & Clash Fix)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -35,25 +35,25 @@ local Window = Rayfield:CreateWindow({
 local MainTab = Window:CreateTab("Main", 4483362458)
 local ClashLookTab = Window:CreateTab("Enemy Lock when clashing", 4483362458)
 
--- Pengaturan Auto Parry (Timing seimbang, anti bola lewat, responsif sejak ronde 2)
+-- Pengaturan Auto Parry (Strict 1x hit & konsisten lintas ronde)
 local isEnabled = true
 local MIN_SAFE_PARRY_DIST = 15
-local BASE_PARRY_DIST = 24
-local SPEED_LEAD_FACTOR = 0.09
+local BASE_PARRY_DIST = 26
+local SPEED_LEAD_FACTOR = 0.10
 local HIGH_SPEED_THRESHOLD = 65
-local HIGH_SPEED_EXTRA_LEAD = 5
+local HIGH_SPEED_EXTRA_LEAD = 6
 local PARRY_COOLDOWN = 0.42
-local PARRY_LOCK_MIN_TIME = 0.36
-local PARRY_MAX_STUCK_TIME = 1.10
+local PARRY_LOCK_MIN_TIME = 0.35
+local PARRY_MAX_STUCK_TIME = 1.05
 local SESSION_CLEANUP_INTERVAL = 60.0
 local analogDeadzoneRadius = 190
 
 -- Pengaturan Auto Clash (Exit dist 85 & Hold time 15.0s + SpamBurst 4 & SpamStep 40)
 local isClashEnabled = true
-local CLASH_BALL_TRIGGER_DIST = 38
+local CLASH_BALL_TRIGGER_DIST = 40
 local CLASH_BALL_EXIT_DIST = 85
-local CLASH_ENEMY_DIST = 38
-local CLASH_LOCKED_ENEMY_MAX_DIST = 68
+local CLASH_ENEMY_DIST = 40
+local CLASH_LOCKED_ENEMY_MAX_DIST = 72
 local CLASH_HOLD_TIME = 15.0
 local CLASH_COOLDOWN = 0.001
 local SpamBurst = 4
@@ -113,7 +113,7 @@ local lastTouchTapSearchTick = 0
 
 local function computeDynamicParryDist(speed)
 	local safeBase = math.max(BASE_PARRY_DIST, MIN_SAFE_PARRY_DIST)
-	local lead = math.clamp(speed * SPEED_LEAD_FACTOR, 0, 14)
+	local lead = math.clamp(speed * SPEED_LEAD_FACTOR, 0, 15)
 	if speed >= HIGH_SPEED_THRESHOLD then
 		lead += HIGH_SPEED_EXTRA_LEAD
 	end
@@ -325,6 +325,7 @@ end
 local function resetAllTracking()
 	resetParryOnly(0)
 	clearClashLock()
+	cachedBallPart = nil
 	cachedEnemyChar = nil
 	cachedEnemyHum = nil
 	cachedEnemyRoot = nil
@@ -367,7 +368,7 @@ local function getTouchTapEvent(now)
 		return touchTapEvent
 	end
 	touchTapEvent = nil
-	local retryInterval = (touchTapEvent == nil) and 0.5 or 1.5
+	local retryInterval = (touchTapEvent == nil) and 0.4 or 1.2
 	if (now - lastTouchTapSearchTick) < retryInterval then
 		return nil
 	end
@@ -474,7 +475,7 @@ local function triggerManualSpamStep(tapX, tapY, now)
 	end
 end
 
--- Cek apakah bola berpotensi masuk clash (lebih toleran antar ronde)
+-- Cek apakah bola mengarah atau mendekat ke kita saat clash akan dimulai
 local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentDistance)
 	if not ballPos or not rootPos then
 		return false
@@ -489,8 +490,8 @@ local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentD
 		return false
 	end
 
-	if ballVel and ballVel.Magnitude > 0.25 then
-		if ballVel.Unit:Dot(toMe.Unit) > 0.05 then
+	if ballVel and ballVel.Magnitude > 0.2 then
+		if ballVel.Unit:Dot(toMe.Unit) > 0.02 then
 			return true
 		end
 	end
@@ -693,8 +694,8 @@ MainTab:CreateSlider({
 	Flag = "ClashBallDistSlider",
 	Callback = function(Value)
 		CLASH_BALL_TRIGGER_DIST = Value
-		if CLASH_BALL_EXIT_DIST < (Value + 47) then
-			CLASH_BALL_EXIT_DIST = Value + 47
+		if CLASH_BALL_EXIT_DIST < (Value + 45) then
+			CLASH_BALL_EXIT_DIST = Value + 45
 		end
 	end
 })
@@ -708,8 +709,8 @@ MainTab:CreateSlider({
 	Flag = "ClashEnemyDistSlider",
 	Callback = function(Value)
 		CLASH_ENEMY_DIST = Value
-		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 30) then
-			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 30
+		if CLASH_LOCKED_ENEMY_MAX_DIST < (Value + 32) then
+			CLASH_LOCKED_ENEMY_MAX_DIST = Value + 32
 		end
 	end
 })
@@ -840,7 +841,7 @@ end
 
 -- Mencari musuh paling dekat saat akan memulai clash (hanya dipakai sebelum lock aktif)
 local function findClosestClashEnemy(rootPos, now, myChar)
-	local searchRadius = math.max(CLASH_ENEMY_DIST, 50)
+	local searchRadius = math.max(CLASH_ENEMY_DIST, 65)
 	if (now - lastEnemyCheckTick) < 0.04 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
 		local d = (cachedEnemyRoot.Position - rootPos).Magnitude
 		if d <= searchRadius then
@@ -895,17 +896,11 @@ local function resolveBallTarget(obj)
 	return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Pencarian GameBall terarah + interval refresh yang aman untuk sesi panjang
+-- Pencarian GameBall fresh agar tidak tertahan bola ronde lama
 local function findGameBall(now)
-	local cacheValid = cachedBallPart
-		and cachedBallPart.Parent
-		and cachedBallPart:IsDescendantOf(Workspace)
-		and ((now - lastBallSearchTick) < 0.12)
-
-	if cacheValid then
+	if (now - lastBallSearchTick) < 0.04 and cachedBallPart and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(Workspace) then
 		return cachedBallPart
 	end
-
 	lastBallSearchTick = now
 
 	local directBall = Workspace:FindFirstChild("GameBall")
@@ -915,17 +910,8 @@ local function findGameBall(now)
 		p = resolveBallTarget(deepBall)
 	end
 
-	if p then
-		cachedBallPart = p
-		return p
-	end
-
-	if cachedBallPart and cachedBallPart.Parent and cachedBallPart:IsDescendantOf(Workspace) then
-		return cachedBallPart
-	end
-
-	cachedBallPart = nil
-	return nil
+	cachedBallPart = p
+	return p
 end
 
 -- RenderStepped: mengunci badan + kamera ke satu musuh terdekat yang terkunci sejak pukulan pertama clash
@@ -1077,8 +1063,8 @@ RunService.Heartbeat:Connect(function()
 
 	if ballExists then
 		local ballUpdatedOrRespawned = (ball ~= lastBallRef)
-			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 75)
-			or (prevBallTick ~= nil and (now - prevBallTick) > 0.45)
+			or (prevBallPos ~= nil and (ballPos - prevBallPos).Magnitude > 45)
+			or (prevBallTick ~= nil and (now - prevBallTick) > 0.30)
 
 		if ballUpdatedOrRespawned then
 			local initSpeed = ball.AssemblyLinearVelocity.Magnitude
@@ -1091,6 +1077,7 @@ RunService.Heartbeat:Connect(function()
 			dist = (rootPos - ballPos).Magnitude
 			latestBallDist = dist
 			dynamicDist = computeDynamicParryDist(smoothBallSpeed)
+			movingToward = (dist <= dynamicDist)
 		else
 			local toPlayer = rootPos - ballPos
 			dist = toPlayer.Magnitude
@@ -1111,9 +1098,9 @@ RunService.Heartbeat:Connect(function()
 			dynamicDist = computeDynamicParryDist(smoothBallSpeed)
 
 			local dotToMe = (dist > 0.01 and vel.Magnitude > 1.0) and vel.Unit:Dot(toPlayer.Unit) or 0
-			local dirThreshold = (smoothBallSpeed >= HIGH_SPEED_THRESHOLD) and 0.36 or 0.48
-			local closingIn = (prevDist ~= nil) and (dist < (prevDist - 0.9))
-			movingToward = (dotToMe > dirThreshold) and (closingIn or prevDist == nil)
+			local dirThreshold = (smoothBallSpeed >= HIGH_SPEED_THRESHOLD) and 0.25 or 0.32
+			local closingIn = (prevDist == nil) or (dist < (prevDist - 0.2))
+			movingToward = (dotToMe > dirThreshold) or closingIn
 
 			local movingAwayHard = (prevDist ~= nil) and (dist > prevDist + 22.0)
 			local movingAwaySoft = (prevDist ~= nil) and (dist > prevDist + 2.0)
@@ -1134,7 +1121,7 @@ RunService.Heartbeat:Connect(function()
 	else
 		lastBallRef = nil
 		resetParryOnly(0)
-		if missingBallSince and (now - missingBallSince) >= 0.20 then
+		if missingBallSince and (now - missingBallSince) >= 0.08 then
 			clearClashLock()
 		end
 	end
@@ -1151,7 +1138,7 @@ RunService.Heartbeat:Connect(function()
 			local hasEnemy, eChar, eHum = findClosestClashEnemy(rootPos, now, char)
 			local aimedAtMe = ballExists and isBallAimedAtMe(ballPos, vel, rootPos, prevDist, dist)
 
-			if hasEnemy and ballExists and aimedAtMe and (dist <= (CLASH_BALL_TRIGGER_DIST + 10)) then
+			if hasEnemy and ballExists and aimedAtMe and (dist <= (CLASH_BALL_TRIGGER_DIST + 12)) then
 				isClashLockedOn = true
 				lockedEnemyChar = eChar
 				lockedEnemyHum = eHum
