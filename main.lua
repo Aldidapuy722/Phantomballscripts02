@@ -15,7 +15,7 @@ local playerGui = lp:WaitForChild("PlayerGui")
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
-	Name = "Phantom Ball Menu",
+	Name = "Atomic Hub PB",
 	LoadingTitle = "Phantom Ball Automation",
 	LoadingSubtitle = "Thanks Using My Script",
 	ConfigurationSaving = {
@@ -33,8 +33,8 @@ local Window = Rayfield:CreateWindow({
 	}
 })
 
-local MainTab = Window:CreateTab("Main", 4483362458)
-local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
+local MainTab = Window:CreateTab("Main & Fps Booster", 4483362458)
+local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing & Esp Ball", 4483362458)
 
 -- Pengaturan Auto Parry Normal (1x Pukul, CD 0.25s untuk bola cepat via TouchTap)
 local isEnabled = true
