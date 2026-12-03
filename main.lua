@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Next-Round Auto Clash Activation Fix)
+-- LocalScript: Phantom Ball (Rayfield UI - Key: Atomic01, Next-Round Clash Trigger & Parry Sync Fix)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -474,10 +474,14 @@ local function triggerManualSpamStep(tapX, tapY, now)
 	end
 end
 
--- Cek apakah bola mengarah ke kita saat clash akan dimulai (responsif untuk ronde baru)
+-- Cek apakah bola berpotensi masuk clash (lebih toleran antar ronde)
 local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentDistance)
 	if not ballPos or not rootPos then
 		return false
+	end
+
+	if currentDistance <= CLASH_BALL_TRIGGER_DIST then
+		return true
 	end
 
 	local toMe = rootPos - ballPos
@@ -485,13 +489,13 @@ local function isBallAimedAtMe(ballPos, ballVel, rootPos, prevDistance, currentD
 		return false
 	end
 
-	if ballVel and ballVel.Magnitude > 1.0 then
-		if ballVel.Unit:Dot(toMe.Unit) > 0.18 then
+	if ballVel and ballVel.Magnitude > 0.25 then
+		if ballVel.Unit:Dot(toMe.Unit) > 0.05 then
 			return true
 		end
 	end
 
-	if prevDistance and currentDistance < prevDistance then
+	if prevDistance and currentDistance <= prevDistance then
 		return true
 	end
 
@@ -640,7 +644,7 @@ MainTab:CreateToggle({
 	Flag = "AutoParryToggle",
 	Callback = function(Value)
 		isEnabled = Value
-		resetAllTracking()
+		resetParryOnly(0)
 	end
 })
 
@@ -836,7 +840,7 @@ end
 
 -- Mencari musuh paling dekat saat akan memulai clash (hanya dipakai sebelum lock aktif)
 local function findClosestClashEnemy(rootPos, now, myChar)
-	local searchRadius = math.max(CLASH_ENEMY_DIST, 45)
+	local searchRadius = math.max(CLASH_ENEMY_DIST, 50)
 	if (now - lastEnemyCheckTick) < 0.04 and cachedEnemyChar and cachedEnemyChar.Parent and cachedEnemyChar ~= myChar and cachedEnemyHum and cachedEnemyHum.Health > 0 and cachedEnemyRoot and cachedEnemyRoot.Parent then
 		local d = (cachedEnemyRoot.Position - rootPos).Magnitude
 		if d <= searchRadius then
@@ -1147,7 +1151,7 @@ RunService.Heartbeat:Connect(function()
 			local hasEnemy, eChar, eHum = findClosestClashEnemy(rootPos, now, char)
 			local aimedAtMe = ballExists and isBallAimedAtMe(ballPos, vel, rootPos, prevDist, dist)
 
-			if hasEnemy and ballExists and aimedAtMe and (dist <= CLASH_BALL_TRIGGER_DIST) then
+			if hasEnemy and ballExists and aimedAtMe and (dist <= (CLASH_BALL_TRIGGER_DIST + 10)) then
 				isClashLockedOn = true
 				lockedEnemyChar = eChar
 				lockedEnemyHum = eHum
