@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - No Key, GameBallTarget UserId + Strict 1x Parry + Fast Direct TouchTap Clash)
+-- LocalScript: Phantom Ball (Rayfield UI - Full Features: Strict Parry, Hyper Clash, Custom Sound, Config Saving)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -6,12 +6,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
+local SoundService = game:GetService("SoundService")
 
 local lp = Players.LocalPlayer
 local WS = Workspace
 local playerGui = lp:WaitForChild("PlayerGui")
 
--- Muat UI Rayfield tanpa Key System
+-- Muat UI Rayfield dengan Config Saving Aktif
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
@@ -19,7 +20,9 @@ local Window = Rayfield:CreateWindow({
 	LoadingTitle = "Phantom Ball Automation",
 	LoadingSubtitle = "Thanks Using My Script",
 	ConfigurationSaving = {
-		Enabled = false
+		Enabled = true,
+		FolderName = "PhantomBallConfigs",
+		FileName = "PhantomConfig"
 	},
 	KeySystem = false
 })
@@ -28,7 +31,7 @@ local MainTab = Window:CreateTab("Main", 4483362458)
 local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
 local SettingsTab = Window:CreateTab("Settings", 4483362458)
 
--- Pengaturan Auto Parry Normal (1x Pukul, CD 0.25s untuk bola cepat via TouchTap)
+-- Pengaturan Auto Parry Normal (Strict 1x Pukul)
 local isEnabled = true
 local lastParryTime = 0
 local hasParriedThisTurn = false
@@ -41,7 +44,7 @@ local extraHitRange = 19
 local analogDeadzoneRadius = 190
 local SESSION_CLEANUP_INTERVAL = 60.0
 
--- Pengaturan Auto Clash (Responsif via TouchTap)
+-- Pengaturan Auto Clash (Hyper Speed TouchTap)
 local isClashEnabled = true
 local clashEnemyDistance = 24
 local clashBallDistance = 28
@@ -49,10 +52,14 @@ local CLASH_LOCKED_ENEMY_MAX_DIST = 85
 local CLASH_HOLD_TIME = 15.0
 local ballSearchInterval = 0.03
 local spamStepRate = 40
-local spamStep = 40 / spamStepRate
+local spamStep = 1 / spamStepRate
 local spamBurst = 4
 local spamAcc = 0
 local spamLast = 0
+
+-- Pengaturan Fitur Custom Sound
+local isCustomSoundEnabled = true
+local customSoundId = "rbxassetid://4590657391" -- Rekomendasi: Suara ketukan/notifikasi bersih
 
 -- Pengaturan Auto Spam Manual (Tombol Bulat 100x100)
 local MANUAL_SPAM_INTERVAL = 0.001
@@ -88,7 +95,22 @@ local smoothBallSpeed = 0
 local cachedTouchTap = nil
 local lastTouchTapSearch = 0
 
--- Elemen ESP Jarak Bola (Hanya angka warna biru, di-attach langsung ke GameBall)
+-- Fungsi Memutar Custom Sound
+local function playCustomSound()
+	if not isCustomSoundEnabled then return end
+	pcall(function()
+		local sound = Instance.new("Sound")
+		sound.SoundId = customSoundId
+		sound.Volume = 1.0
+		sound.Parent = SoundService
+		sound:Play()
+		sound.Ended:Connect(function()
+			sound:Destroy()
+		end)
+	end)
+end
+
+-- Elemen ESP Jarak Bola
 local ballEspGui = Instance.new("BillboardGui")
 ballEspGui.Name = "PhantomBallDistanceEsp"
 ballEspGui.AlwaysOnTop = true
@@ -110,7 +132,7 @@ ballEspLabel.TextSize = 24
 ballEspLabel.Font = Enum.Font.GothamBlack
 ballEspLabel.Parent = ballEspGui
 
--- Visual Ring Radius Auto Parry Saja
+-- Visual Ring Radius Auto Parry
 local existingRing = WS:FindFirstChild("PhantomBallParryRing")
 if existingRing then
 	existingRing:Destroy()
@@ -329,10 +351,10 @@ local function fireSingleTouch(x, y)
 end
 
 local function sendSingleParry(ball, now, tapX, tapY)
-	if hasParriedThisTurn or (now - lastParryTime < parryCooldown) then
+	if hasParriedThisTurn or (now - lastParryTime < (parryCooldown + 0.1)) then
 		return false
 	end
-	if lastParriedBall == ball and (now - parriedAtTick) < (parryMinLockDuration + 0.1) then
+	if lastParriedBall == ball and (now - parriedAtTick) < (parryMinLockDuration + 0.2) then
 		return false
 	end
 
@@ -340,6 +362,8 @@ local function sendSingleParry(ball, now, tapX, tapY)
 	lastParryTime = now
 	lastParriedBall = ball
 	parriedAtTick = now
+
+	playCustomSound()
 
 	if fireTouchTap(now) then
 		return true
@@ -649,7 +673,31 @@ ClashLookTab:CreateToggle({
 	end
 })
 
--- Tab Settings: 1. Setting Auto Parry, 2. Setting Auto Clash, 3. Setting Jarak & Deteksi Lanjutan
+-- Tab Settings
+SettingsTab:CreateSection("Pengaturan Audio / Sound")
+
+SettingsTab:CreateToggle({
+	Name = "Enable Custom Sound",
+	CurrentValue = isCustomSoundEnabled,
+	Flag = "CustomSoundToggle",
+	Callback = function(Value)
+		isCustomSoundEnabled = Value
+	end
+})
+
+SettingsTab:CreateInput({
+	Name = "Sound Asset ID",
+	PlaceholderText = "rbxassetid://...",
+	RemoveTextAfterFocusLost = false,
+	CurrentValue = customSoundId,
+	Flag = "CustomSoundInput",
+	Callback = function(Text)
+		if Text ~= "" then
+			customSoundId = Text
+		end
+	end
+})
+
 SettingsTab:CreateSection("1. Setting Auto Parry")
 
 SettingsTab:CreateSlider({
@@ -765,7 +813,9 @@ local function findClashEnemy(myPos)
 	end
 
 	local bestChar, bestHum, bestDist = nil, nil, clashEnemyDistance
-	for _, plr in ipairs(Players:GetPlayers()) do
+	local playersList = Players:GetPlayers()
+	for i = 1, #playersList do
+		local plr = playersList[i]
 		if plr ~= lp and plr.Character then
 			local eHrp = plr.Character:FindFirstChild("HumanoidRootPart")
 			local eHum = plr.Character:FindFirstChildOfClass("Humanoid")
@@ -968,7 +1018,7 @@ local function bind(ch)
 			end
 		end
 
-		-- PRIORITAS 1: Auto Clash via TouchTap (Direct Super Fast Burst)
+		-- PRIORITAS 1: Auto Clash via TouchTap (Hyper Speed Direct Burst)
 		local clashNow, eChar, eHum = isClashSituation(myPos, bp, ping)
 		if clashNow then
 			hasParriedThisTurn = true
@@ -980,7 +1030,7 @@ local function bind(ch)
 				lockedEnemyHum = eHum
 			end
 
-			for i = 1, math.clamp(spamBurst + 4, 1, 12) do
+			for i = 1, math.clamp(spamBurst * 4, 4, 32) do
 				fireTouchTap(now)
 			end
 			return
@@ -995,7 +1045,7 @@ local function bind(ch)
 			end
 		end
 
-		-- PRIORITAS 2: Auto Parry Normal (1x hit via TouchTap)
+		-- PRIORITAS 2: Auto Parry Normal (Strict 1x hit via TouchTap)
 		if not isEnabled or not isTargetMe or hasParriedThisTurn then return end
 		local speed = smoothBallSpeed
 		local approaching = distance > 0 and vel:Dot(off) > 0
