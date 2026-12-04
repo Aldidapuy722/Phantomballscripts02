@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - No Key, GameBallTarget UserId + Strict 1x Parry + Clash via TouchTap)
+-- LocalScript: Phantom Ball (Rayfield UI - No Key, GameBallTarget UserId + Strict 1x Parry + Fast Direct TouchTap Clash)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -21,7 +21,7 @@ local Window = Rayfield:CreateWindow({
 	ConfigurationSaving = {
 		Enabled = false
 	},
-	KeySystem = false -- Key System dimatikan total
+	KeySystem = false
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
@@ -49,7 +49,7 @@ local CLASH_LOCKED_ENEMY_MAX_DIST = 85
 local CLASH_HOLD_TIME = 15.0
 local ballSearchInterval = 0.03
 local spamStepRate = 40
-local spamStep = 1 / spamStepRate
+local spamStep = 40 / spamStepRate
 local spamBurst = 4
 local spamAcc = 0
 local spamLast = 0
@@ -332,7 +332,7 @@ local function sendSingleParry(ball, now, tapX, tapY)
 	if hasParriedThisTurn or (now - lastParryTime < parryCooldown) then
 		return false
 	end
-	if lastParriedBall == ball and (now - parriedAtTick) < parryMinLockDuration then
+	if lastParriedBall == ball and (now - parriedAtTick) < (parryMinLockDuration + 0.1) then
 		return false
 	end
 
@@ -968,7 +968,7 @@ local function bind(ch)
 			end
 		end
 
-		-- PRIORITAS 1: Auto Clash via TouchTap
+		-- PRIORITAS 1: Auto Clash via TouchTap (Direct Super Fast Burst)
 		local clashNow, eChar, eHum = isClashSituation(myPos, bp, ping)
 		if clashNow then
 			hasParriedThisTurn = true
@@ -980,16 +980,7 @@ local function bind(ch)
 				lockedEnemyHum = eHum
 			end
 
-			local add = (spamLast > 0) and (now - spamLast) or (type(dt) == "number" and dt or 0)
-			spamLast = now
-
-			if type(dt) == "number" and dt > add and dt < 0.25 then add = dt end
-			if add < 0 then add = 0 elseif add > spamStep * spamBurst then add = spamStep * spamBurst end
-			spamAcc = math.min(spamAcc + add, spamStep * spamBurst)
-			local sent = 0
-			while spamAcc >= spamStep and sent < spamBurst do
-				spamAcc = spamAcc - spamStep
-				sent = sent + 1
+			for i = 1, math.clamp(spamBurst + 4, 1, 12) do
 				fireTouchTap(now)
 			end
 			return
