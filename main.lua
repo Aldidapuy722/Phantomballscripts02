@@ -31,7 +31,7 @@ local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
 local SettingsTab = Window:CreateTab("Settings", 4483362458)
 
 -- ==========================================
--- AUTO PARRY (STRICT ANTI-DOUBLE, STATIC RADIUS)
+-- AUTO PARRY (STRICT ANTI-DOUBLE)
 -- ==========================================
 local isEnabled = true
 local lastParryTime = 0
@@ -39,9 +39,9 @@ local lastParryFireTime = 0
 local hasParriedThisTurn = false
 local lastParriedBall = nil
 local parriedAtTick = 0
-local parryCooldown = 0.25
+local parryCooldown = 0.30       -- Dinaikkan ke 0.30
 local parryMinLockDuration = 0.48
-local PARRY_MIN_GAP = 0.40       -- Kunci jeda mutlak (diperketat)
+local PARRY_MIN_GAP = 0.40       -- Kunci jeda mutlak
 local baseLeadTime = 0.20
 local extraHitRange = 20
 local analogDeadzoneRadius = 190
@@ -59,24 +59,22 @@ local CLASH_NEAR_PLAYER_RADIUS = 60
 local CLASH_LOCKED_ENEMY_MAX_DIST = 85
 local CLASH_HOLD_TIME = 15.0
 local ballSearchInterval = 0.008
-local spamStepRate = 120         -- Dipercepat ke 120 Hz
+local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
-local spamBurst = 4              -- 4 putaran x 3 sent = 12 tap per frame
+local spamBurst = 4              
 local spamAcc = 0
 local spamLast = 0
 local clashGraceUntil = 0
 local CLASH_LOCK_GRACE = 0.1
 
 -- ==========================================
--- CUSTOM SOUND
+-- CUSTOM SOUND & RONDE MUSIC
 -- ==========================================
 local isCustomSoundEnabled = true
-local customSoundId = "rbxassetid://4590657391"
+local customSoundId = "rbxassetid://136159508882086" -- Sound Parry Baru
+local PARRY_VOLUME = 0.8                             -- Volume Sedang
 
--- ==========================================
--- RONDE MUSIC
--- ==========================================
-local isRoundMusicEnabled = true
+local isRoundMusicEnabled = false                    -- Toggle Off di awal
 local roundMusicId = "rbxassetid://5409360995"
 local ROUND_MUSIC_VOLUME = 0.35
 local roundMusicSound = nil
@@ -121,7 +119,6 @@ local touchIdCounter = 700
 local savedAutoRotate = nil
 local smoothBallSpeed = 0
 local lastPing = 0
-local ENABLE_FAST_WATCHER = false
 
 local cachedTouchTap = nil
 local lastTouchTapSearch = 0
@@ -130,7 +127,6 @@ local lastTouchTapSearch = 0
 -- CUSTOM SOUND (preloaded pool — INSTANT)
 -- ==========================================
 local SOUND_POOL_SIZE = 6
-local PARRY_VOLUME = 1.6
 local soundPool = {}
 local soundPoolIndex = 0
 
@@ -294,10 +290,9 @@ local function updateBallEsp(ball, dist, now)
 end
 
 -- ==========================================
--- COMPUTE PARRY RADIUS (STATIC - TANPA PING)
+-- COMPUTE PARRY RADIUS (STATIC)
 -- ==========================================
 local function computeParryRadius(speed, ping)
-	-- Rumus statis: (Kecepatan x LeadTime) + Radius Dasar
 	return math.clamp(speed * baseLeadTime + 0.25 + extraHitRange, 10, 400)
 end
 
@@ -354,7 +349,7 @@ local function applyFpsBooster(enable)
 		end)
 		if not explosionWatcherConn then
 			explosionWatcherConn = WS.DescendantAdded:Connect(function(desc)
-				if isFpsBoosterEnabled and desc:IsA("Explosion") then
+				if isFpsBoosterEnabled and desc:IsA("Explosions") then
 					destroyExplosionObject(desc)
 				end
 			end)
@@ -768,7 +763,7 @@ SettingsTab:CreateInput({
 
 SettingsTab:CreateSection("Musik Ronde (Background)")
 SettingsTab:CreateToggle({
-	Name = "Enable Musik Ronde", CurrentValue = isRoundMusicEnabled, Flag = "RoundMusicToggle",
+	Name = "Enable Music Rounde", CurrentValue = isRoundMusicEnabled, Flag = "RoundMusicToggle",
 	Callback = function(Value)
 		isRoundMusicEnabled = Value
 		if not Value then
@@ -779,7 +774,7 @@ SettingsTab:CreateToggle({
 	end
 })
 SettingsTab:CreateInput({
-	Name = "Musik Ronde Asset ID", PlaceholderText = "rbxassetid://...", RemoveTextAfterFocusLost = false,
+	Name = "Music Rounde Asset ID", PlaceholderText = "rbxassetid://...", RemoveTextAfterFocusLost = false,
 	CurrentValue = roundMusicId, Flag = "RoundMusicIdInput",
 	Callback = function(Text)
 		if Text ~= "" then
@@ -789,7 +784,7 @@ SettingsTab:CreateInput({
 	end
 })
 SettingsTab:CreateSlider({
-	Name = "Volume Musik Ronde", Range = {0.0, 1.0}, Increment = 0.05, Suffix = "",
+	Name = "Volume Music Rounde", Range = {0.0, 1.0}, Increment = 0.05, Suffix = "",
 	CurrentValue = ROUND_MUSIC_VOLUME, Flag = "RoundMusicVolSlider",
 	Callback = function(Value)
 		ROUND_MUSIC_VOLUME = Value
@@ -992,52 +987,6 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 end)
-
--- ==========================================
--- FAST BALL WATCHER (RenderStepped) — OPSIONAL
--- ==========================================
-if ENABLE_FAST_WATCHER then
-	RunService.RenderStepped:Connect(function()
-		local nowRS = os.clock()
-		if not isEnabled then return end
-		if isManualSpamActive then return end
-		if (nowRS - lastParryFireTime) < PARRY_MIN_GAP then return end
-		if hasParriedThisTurn then return end
-
-		local char = lp.Character
-		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		if not hrp then return end
-
-		local ball = getBall()
-		if not ball or not ball.Parent then return end
-
-		local myPos = hrp.Position
-		local bp = ball.Position
-		local off = myPos - bp
-		local distance = off.Magnitude
-
-		if distance > 60 then return end
-
-		local currentTarget = WS:GetAttribute("GameBallTarget")
-		if currentTarget ~= lp.UserId then return end
-
-		local speed = smoothBallSpeed
-		if speed < 30 then return end
-
-		local vel = ball.AssemblyLinearVelocity
-		local approaching = vel:Dot(off) > 0
-		if not approaching then return end
-
-		local parryRadius = computeParryRadius(speed, 0)
-		if distance <= parryRadius then
-			local absPos = spamCircleBtn.AbsolutePosition
-			local absSize = spamCircleBtn.AbsoluteSize
-			local tapX = absPos.X + (absSize.X * 0.5)
-			local tapY = absPos.Y + (absSize.Y * 0.5)
-			sendSingleParry(ball, nowRS, tapX, tapY, "RenderStepped")
-		end
-	end)
-end
 
 -- ==========================================
 -- MAIN BIND
