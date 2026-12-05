@@ -39,9 +39,9 @@ local lastParryFireTime = 0
 local hasParriedThisTurn = false
 local lastParriedBall = nil
 local parriedAtTick = 0
-local parryCooldown = 0.30       -- Dinaikkan ke 0.30
-local parryMinLockDuration = 0.48
-local PARRY_MIN_GAP = 0.40       -- Kunci jeda mutlak
+local parryCooldown = 0.30       
+local parryMinLockDuration = 0.60  
+local PARRY_MIN_GAP = 0.55         
 local baseLeadTime = 0.20
 local extraHitRange = 20
 local analogDeadzoneRadius = 190
@@ -49,32 +49,26 @@ local SESSION_CLEANUP_INTERVAL = 30.0
 local DEBUG_PARRY = false
 
 -- ==========================================
--- AUTO CLASH — MAX (3-SENT)
+-- AUTO CLASH (LOGIKA SIMPLE - MIRIP SCRIPT PENDEK)
 -- ==========================================
 local isClashEnabled = true
 local clashEnemyDistance = 24
-local clashBallDistance = 10
+local clashBallDistance = 28
 local CLASH_BALL_LEAVE_RADIUS = 80
-local CLASH_NEAR_PLAYER_RADIUS = 60
-local CLASH_LOCKED_ENEMY_MAX_DIST = 85
-local CLASH_HOLD_TIME = 15.0
-local ballSearchInterval = 0.008
 local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
 local spamBurst = 4              
 local spamAcc = 0
 local spamLast = 0
-local clashGraceUntil = 0
-local CLASH_LOCK_GRACE = 0.1
 
 -- ==========================================
 -- CUSTOM SOUND & RONDE MUSIC
 -- ==========================================
 local isCustomSoundEnabled = true
-local customSoundId = "rbxassetid://136159508882086" -- Sound Parry Baru
-local PARRY_VOLUME = 0.8                             -- Volume Sedang
+local customSoundId = "rbxassetid://136159508882086"
+local PARRY_VOLUME = 0.8                             
 
-local isRoundMusicEnabled = false                    -- Toggle Off di awal
+local isRoundMusicEnabled = false                    
 local roundMusicId = "rbxassetid://5409360995"
 local ROUND_MUSIC_VOLUME = 0.35
 local roundMusicSound = nil
@@ -107,14 +101,9 @@ local explosionWatcherConn = nil
 -- STATE
 -- ==========================================
 local bindId = 0
-local isClashLockedOn = false
-local isClashCurrentlyActive = false
-local clashHoldUntil = 0
 local lastManualSpamTick = 0
 local lastEspUpdateTick = 0
 local lastCleanupTick = os.clock()
-local lockedEnemyChar = nil
-local lockedEnemyHum = nil
 local touchIdCounter = 700
 local savedAutoRotate = nil
 local smoothBallSpeed = 0
@@ -349,7 +338,7 @@ local function applyFpsBooster(enable)
 		end)
 		if not explosionWatcherConn then
 			explosionWatcherConn = WS.DescendantAdded:Connect(function(desc)
-				if isFpsBoosterEnabled and desc:IsA("Explosions") then
+				if isFpsBoosterEnabled and desc:IsA("Explosion") then
 					destroyExplosionObject(desc)
 				end
 			end)
@@ -380,21 +369,6 @@ local function restoreAutoRotate()
 	end
 end
 
-local function clearClashLock()
-	isClashLockedOn = false
-	isClashCurrentlyActive = false
-	clashHoldUntil = 0
-	clashGraceUntil = 0
-	spamAcc = 0
-	spamLast = 0
-	lockedEnemyChar = nil
-	lockedEnemyHum = nil
-	restoreAutoRotate()
-end
-
--- ==========================================
--- HAPUS SAMPAH / CACHE (AUTO)
--- ==========================================
 local function cleanupPhantomTrash()
 	pcall(function()
 		local rings = {}
@@ -681,7 +655,7 @@ MainTab:CreateSlider({
 MainTab:CreateSection("Auto Clash")
 MainTab:CreateToggle({
 	Name = "Auto Clash", CurrentValue = isClashEnabled, Flag = "AutoClashToggle",
-	Callback = function(Value) isClashEnabled = Value; clearClashLock() end
+	Callback = function(Value) isClashEnabled = Value end
 })
 MainTab:CreateSlider({
 	Name = "Distance Ball For Clashing", Range = {5, 60}, Increment = 1, Suffix = " studs",
@@ -690,13 +664,8 @@ MainTab:CreateSlider({
 })
 MainTab:CreateSlider({
 	Name = "Player Near Radius (Syarat Clash)", Range = {10, 150}, Increment = 1, Suffix = " studs",
-	CurrentValue = CLASH_NEAR_PLAYER_RADIUS, Flag = "ClashNearPlayerRadiusSlider",
-	Callback = function(Value) CLASH_NEAR_PLAYER_RADIUS = Value end
-})
-MainTab:CreateSlider({
-	Name = "Ball Leave Radius (Saat Clash)", Range = {22, 120}, Increment = 1, Suffix = " studs",
-	CurrentValue = CLASH_BALL_LEAVE_RADIUS, Flag = "ClashBallLeaveRadiusSlider",
-	Callback = function(Value) CLASH_BALL_LEAVE_RADIUS = Value end
+	CurrentValue = clashEnemyDistance, Flag = "ClashEnemyDistanceSlider",
+	Callback = function(Value) clashEnemyDistance = Value end
 })
 
 MainTab:CreateSection("FPS & Controls")
@@ -763,7 +732,7 @@ SettingsTab:CreateInput({
 
 SettingsTab:CreateSection("Musik Ronde (Background)")
 SettingsTab:CreateToggle({
-	Name = "Enable Music Rounde", CurrentValue = isRoundMusicEnabled, Flag = "RoundMusicToggle",
+	Name = "Enable Musik Ronde", CurrentValue = isRoundMusicEnabled, Flag = "RoundMusicToggle",
 	Callback = function(Value)
 		isRoundMusicEnabled = Value
 		if not Value then
@@ -774,7 +743,7 @@ SettingsTab:CreateToggle({
 	end
 })
 SettingsTab:CreateInput({
-	Name = "Music Rounde Asset ID", PlaceholderText = "rbxassetid://...", RemoveTextAfterFocusLost = false,
+	Name = "Musik Ronde Asset ID", PlaceholderText = "rbxassetid://...", RemoveTextAfterFocusLost = false,
 	CurrentValue = roundMusicId, Flag = "RoundMusicIdInput",
 	Callback = function(Text)
 		if Text ~= "" then
@@ -784,7 +753,7 @@ SettingsTab:CreateInput({
 	end
 })
 SettingsTab:CreateSlider({
-	Name = "Volume Music Rounde", Range = {0.0, 1.0}, Increment = 0.05, Suffix = "",
+	Name = "Volume Musik Ronde", Range = {0.0, 1.0}, Increment = 0.05, Suffix = "",
 	CurrentValue = ROUND_MUSIC_VOLUME, Flag = "RoundMusicVolSlider",
 	Callback = function(Value)
 		ROUND_MUSIC_VOLUME = Value
@@ -825,168 +794,48 @@ SettingsTab:CreateSlider({
 		spamStep = 1 / spamStepRate
 	end
 })
-SettingsTab:CreateSlider({
-	Name = "Clash Hold Time", Range = {3.0, 25.0}, Increment = 0.5, Suffix = "s",
-	CurrentValue = CLASH_HOLD_TIME, Flag = "ClashHoldTimeSlider",
-	Callback = function(Value) CLASH_HOLD_TIME = Value end
-})
 
 SettingsTab:CreateSection("3. Setting Jarak & Deteksi Lanjutan")
 SettingsTab:CreateSlider({
-	Name = "Max Clash Lock Distance", Range = {40, 140}, Increment = 5, Suffix = " studs",
-	CurrentValue = CLASH_LOCKED_ENEMY_MAX_DIST, Flag = "MaxClashLockDistSlider",
-	Callback = function(Value) CLASH_LOCKED_ENEMY_MAX_DIST = Value end
+	Name = "Ball Leave Radius (Saat Clash)", Range = {22, 120}, Increment = 1, Suffix = " studs",
+	CurrentValue = CLASH_BALL_LEAVE_RADIUS, Flag = "ClashBallLeaveRadiusSlider",
+	Callback = function(Value) CLASH_BALL_LEAVE_RADIUS = Value end
 })
 SettingsTab:CreateSlider({
 	Name = "Ball Search Rate", Range = {0.005, 0.15}, Increment = 0.001, Suffix = "s",
-	CurrentValue = ballSearchInterval, Flag = "BallSearchRateSlider",
-	Callback = function(Value) ballSearchInterval = Value end
+	CurrentValue = 0.008, Flag = "BallSearchRateSlider",
+	Callback = function(Value) end -- Dummy, karena script pendek pakai 0.03 fixed
 })
 
 -- ==========================================
--- CLASH LOGIC — EARLY EXIT
+-- CLASH LOGIC (VERSI SIMPLE PANEER)
 -- ==========================================
-local function findClashEnemy(myPos)
-	local currentTarget = WS:GetAttribute("GameBallTarget")
-	if currentTarget == nil then return nil, nil end
-
-	if currentTarget ~= lp.UserId then
-		local targetPlr = Players:GetPlayerByUserId(currentTarget)
-		if targetPlr and targetPlr ~= lp and targetPlr.Character then
-			local eHrp = targetPlr.Character:FindFirstChild("HumanoidRootPart")
-			local eHum = targetPlr.Character:FindFirstChildOfClass("Humanoid")
-			if eHrp and eHum and eHum.Health > 0 then
-				if (eHrp.Position - myPos).Magnitude <= CLASH_NEAR_PLAYER_RADIUS then
-					return targetPlr.Character, eHum
-				end
-			end
-		end
-		return nil, nil
-	end
-
-	local bestChar, bestHum, bestDist = nil, nil, CLASH_NEAR_PLAYER_RADIUS
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= lp and plr.Character then
-			local eHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-			local eHum = plr.Character:FindFirstChildOfClass("Humanoid")
-			if eHrp and eHum and eHum.Health > 0 then
-				local d = (eHrp.Position - myPos).Magnitude
-				if d <= bestDist then
-					bestDist = d
-					bestChar = plr.Character
-					bestHum = eHum
-				end
-			end
-		end
-	end
-	return bestChar, bestHum
-end
-
 local function isClashSituation(myPos, ballPos, ping)
+	local dynamicBallLimit = clashBallDistance + (ping * 40)
+	if (ballPos - myPos).Magnitude > dynamicBallLimit then
+		return false
+	end
+
 	local currentTarget = WS:GetAttribute("GameBallTarget")
-	if currentTarget == nil then return false, nil, nil end
+	if currentTarget == nil then return false end
 
-	local ballDist = (ballPos - myPos).Magnitude
-	if isClashLockedOn then
-		if ballDist > CLASH_BALL_LEAVE_RADIUS then return false, nil, nil end
-	else
-		local dynamicBallLimit = clashBallDistance + (ping * 40)
-		if ballDist > dynamicBallLimit then return false, nil, nil end
-	end
-
-	if currentTarget ~= lp.UserId then
-		local targetPlr = Players:GetPlayerByUserId(currentTarget)
-		if not targetPlr or not targetPlr.Character then return false, nil, nil end
-		local tHrp = targetPlr.Character:FindFirstChild("HumanoidRootPart")
-		if not tHrp then return false, nil, nil end
-		if (tHrp.Position - myPos).Magnitude > CLASH_NEAR_PLAYER_RADIUS then
-			return false, nil, nil
-		end
-	end
-
-	local eChar, eHum = findClashEnemy(myPos)
-	return (eChar ~= nil), eChar, eHum
-end
-
-local function hasNearPlayer(myPos)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= lp and plr.Character then
 			local eHrp = plr.Character:FindFirstChild("HumanoidRootPart")
 			local eHum = plr.Character:FindFirstChildOfClass("Humanoid")
 			if eHrp and eHum and eHum.Health > 0 then
-				if (eHrp.Position - myPos).Magnitude <= CLASH_NEAR_PLAYER_RADIUS then
-					return true
+				local distToEnemy = (eHrp.Position - myPos).Magnitude
+				if distToEnemy <= clashEnemyDistance then
+					if currentTarget == lp.UserId or currentTarget == plr.UserId then
+						return true
+					end
 				end
 			end
 		end
 	end
+
 	return false
 end
-
--- ==========================================
--- RENDER STEPPED — CAMERA ONLY
--- ==========================================
-RunService.RenderStepped:Connect(function()
-	if not isAutoLookClashEnabled or not isClashLockedOn or not isClashCurrentlyActive then
-		restoreAutoRotate()
-		return
-	end
-	local char = lp.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not hum or not root or hum.Health <= 0 then
-		restoreAutoRotate()
-		return
-	end
-	if not lockedEnemyChar or not lockedEnemyChar.Parent or not lockedEnemyHum or lockedEnemyHum.Health <= 0 then
-		restoreAutoRotate()
-		return
-	end
-	local eRoot = lockedEnemyChar:FindFirstChild("HumanoidRootPart")
-	if not eRoot then
-		restoreAutoRotate()
-		return
-	end
-	local rootPos = root.Position
-	local ePos = eRoot.Position
-	if (ePos - rootPos).Magnitude > CLASH_LOCKED_ENEMY_MAX_DIST then
-		restoreAutoRotate()
-		return
-	end
-	if savedAutoRotate == nil then
-		savedAutoRotate = hum.AutoRotate
-	end
-	hum.AutoRotate = false
-
-	local alpha = math.clamp(autoLookSmoothness, 0.10, 1.0)
-	local flatTarget = Vector3.new(ePos.X, rootPos.Y, ePos.Z)
-	if (flatTarget - rootPos).Magnitude > 0.20 then
-		local lookDir = (flatTarget - rootPos).Unit
-		local currentLook = root.CFrame.LookVector
-		local blendedDir = currentLook:Lerp(lookDir, alpha)
-		if blendedDir.Magnitude > 0.001 then blendedDir = blendedDir.Unit else blendedDir = lookDir end
-		root.CFrame = CFrame.lookAt(rootPos, rootPos + blendedDir)
-	end
-
-	local cam = WS.CurrentCamera
-	if cam then
-		local camPos = cam.CFrame.Position
-		local aimPos = ePos + Vector3.new(0, 1.2, 0)
-		local toAim = aimPos - camPos
-		if toAim.Magnitude > 0.25 then
-			local targetLook = toAim.Unit
-			local currentCamLook = cam.CFrame.LookVector
-			local camAlpha = math.clamp(alpha * 0.75, 0.08, 0.85)
-			local blendedCamLook = currentCamLook:Lerp(targetLook, camAlpha)
-			if blendedCamLook.Magnitude > 0.001 then
-				blendedCamLook = blendedCamLook.Unit
-			else
-				blendedCamLook = targetLook
-			end
-			cam.CFrame = CFrame.lookAt(camPos, camPos + blendedCamLook)
-		end
-	end
-end)
 
 -- ==========================================
 -- MAIN BIND
@@ -1040,7 +889,6 @@ local function bind(ch)
 		local tapY = absPos.Y + (absSize.Y * 0.5)
 
 		if isManualSpamActive then
-			isClashCurrentlyActive = false
 			restoreAutoRotate()
 			if (now - lastManualSpamTick) >= MANUAL_SPAM_INTERVAL then
 				lastManualSpamTick = now
@@ -1049,7 +897,7 @@ local function bind(ch)
 			return
 		end
 
-		if not (ball and ball.Parent) or (now - ballAt) >= ballSearchInterval then
+		if not (ball and ball.Parent) or (now - ballAt) >= 0.03 then
 			ball = getBall()
 			ballAt = now
 		end
@@ -1061,7 +909,6 @@ local function bind(ch)
 			lastParriedBall = nil
 			spamAcc = 0
 			spamLast = 0
-			if isClashLockedOn then clearClashLock() end
 			return
 		end
 
@@ -1096,38 +943,18 @@ local function bind(ch)
 		local currentTarget = WS:GetAttribute("GameBallTarget")
 		local isTargetMe = (currentTarget == lp.UserId)
 
-		local clashNow, eChar, eHum = isClashSituation(myPos, bp, ping)
-
-		if isClashLockedOn then
-			local lockedPlayer = lockedEnemyChar and Players:GetPlayerFromCharacter(lockedEnemyChar)
-			local lockedAlive = lockedEnemyHum and lockedEnemyHum.Health > 0 and lockedEnemyChar and lockedEnemyChar.Parent
-			local targetChangedAway = currentTarget ~= nil
-				and currentTarget ~= lp.UserId
-				and (not lockedPlayer or currentTarget ~= lockedPlayer.UserId)
-			local anyNearPlayer = hasNearPlayer(myPos)
-			local ballInRange = distance <= CLASH_BALL_LEAVE_RADIUS
-
-			if lockedAlive and ballInRange and not targetChangedAway and anyNearPlayer then
-				clashGraceUntil = now + CLASH_LOCK_GRACE
-			elseif now >= clashGraceUntil then
-				clearClashLock()
-			end
+		if currentTarget ~= nil and not isTargetMe then
+			hasParriedThisTurn = false
 		end
 
-		if clashNow then
+		-- ==========================================
+		-- PRIORITAS 1: AUTO CLASH (LOGIKA SIMPLE)
+		-- ==========================================
+		if isClashSituation(myPos, bp, ping) then
 			hasParriedThisTurn = true
-			isClashLockedOn = true
-			isClashCurrentlyActive = true
-			clashHoldUntil = now + CLASH_HOLD_TIME
-			clashGraceUntil = now + CLASH_LOCK_GRACE
-			if eChar and eHum then
-				lockedEnemyChar = eChar
-				lockedEnemyHum = eHum
-			end
+			lastParryTime = now
+			lastParryFireTime = now
 
-			-- ==========================================
-			-- LOGIKA CLASH 3-SENT (SUPER KENCANG)
-			-- ==========================================
 			local add = (spamLast > 0) and (now - spamLast) or (type(dt) == "number" and dt or 0)
 			spamLast = now
 
@@ -1139,7 +966,6 @@ local function bind(ch)
 			while spamAcc >= spamStep and sent < spamBurst do
 				spamAcc = spamAcc - spamStep
 				sent = sent + 1
-				
 				fireTouchTap(now)
 				fireTouchTap(now)
 				fireTouchTap(now)
@@ -1148,42 +974,25 @@ local function bind(ch)
 		else
 			spamAcc = 0
 			spamLast = 0
-			if isClashLockedOn and now >= clashGraceUntil then
-				clearClashLock()
-			else
-				isClashCurrentlyActive = false
-				restoreAutoRotate()
-			end
 		end
 
-		if not isClashLockedOn and isTargetMe then
-			local preRadius = clashBallDistance + 20
-			if distance <= preRadius and smoothBallSpeed > 15 then
-				for i = 1, 3 do
-					fireTouchTap(now)
-				end
-			end
-		end
-
-		if not isEnabled or not isTargetMe or hasParriedThisTurn then return end
+		-- ==========================================
+		-- PRIORITAS 2: AUTO PARRY NORMAL (1x Pukul)
+		-- ==========================================
+		if not isTargetMe or hasParriedThisTurn then return end
+		
 		local speed = smoothBallSpeed
 		local approaching = distance > 0 and vel:Dot(off) > 0
-
-		if approaching and speed > 5 then
-			local parryRadius = computeParryRadius(speed, ping)
-			local timeToHit = distance / math.max(speed, 1)
-			local leadTime = parryRadius / math.max(speed, 1)
-
-			if distance <= parryRadius or timeToHit <= leadTime * 1.2 then
-				sendSingleParry(ball, now, tapX, tapY, "Heartbeat")
-			end
+		local parryRadius = computeParryRadius(speed, ping)
+		
+		if approaching and speed > 5 and distance <= parryRadius then
+			sendSingleParry(ball, now, tapX, tapY, "Heartbeat")
 		end
 	end)
 end
 
 lp.CharacterAdded:Connect(function(ch)
 	bindId = bindId + 1
-	clearClashLock()
 	hasParriedThisTurn = false
 	lastParriedBall = nil
 	stopRoundMusic()
@@ -1197,3 +1006,14 @@ end
 
 refreshManualSpamUI()
 cleanupPhantomTrash()
+
+-- Cek TouchTap
+task.spawn(function()
+	task.wait(2)
+	local tt = getTouchTap(os.clock())
+	if tt then
+		print("[PHANTOM] TouchTap OK:", tt:GetFullName(), "| Class:", tt.ClassName)
+	else
+		print("[PHANTOM] TouchTap TIDAK ketemu!")
+	end
+end)
