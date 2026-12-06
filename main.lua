@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Final Patched)
+-- LocalScript: Phantom Ball (Rayfield UI - Ultimate 7-Sent & 7x Ghost Tap)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -49,7 +49,7 @@ local SESSION_CLEANUP_INTERVAL = 30.0
 local DEBUG_PARRY = false
 
 -- ==========================================
--- AUTO CLASH (LOGIKA SIMPLE - MIRIP SCRIPT PENDEK)
+-- AUTO CLASH (7-SENT TOUCHTAP & 7X GHOST TAP)
 -- ==========================================
 local isClashEnabled = true
 local clashEnemyDistance = 24
@@ -57,9 +57,20 @@ local clashBallDistance = 28
 local CLASH_BALL_LEAVE_RADIUS = 80
 local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
-local spamBurst = 4              
+local spamBurst = 10             
 local spamAcc = 0
 local spamLast = 0
+
+-- Variabel Ghost Tap
+local ghostTapId = 9000 
+local tapPoints = {
+	Vector2.new(50, 50),     
+	Vector2.new(400, 50),    
+	Vector2.new(50, 800),    
+	Vector2.new(400, 800)    
+}
+local tapIndex = 1
+local lastGhostTapTime = 0
 
 -- ==========================================
 -- CUSTOM SOUND & RONDE MUSIC
@@ -418,7 +429,7 @@ local function cleanupPhantomTrash()
 end
 
 -- ==========================================
--- TOUCHTAP
+-- TOUCHTAP & GHOST TAP
 -- ==========================================
 local function getTouchTap(now)
 	if cachedTouchTap and cachedTouchTap.Parent then
@@ -442,13 +453,44 @@ local function getTouchTap(now)
 	return nil
 end
 
-local function fireTouchTap(now)
-	local tt = getTouchTap(now)
-	if not tt then return false end
+local function fireGhostTap()
+	ghostTapId += 1
+	if ghostTapId > 9999 then ghostTapId = 9000 end
+	
+	local targetPoint = tapPoints[tapIndex]
+	tapIndex += 1
+	if tapIndex > #tapPoints then tapIndex = 1 end
 
-	local ok = pcall(function()
-		tt:Fire()
+	pcall(function()
+		VirtualInputManager:SendTouchEvent(ghostTapId, Enum.UserInputState.Begin.Value, targetPoint.X, targetPoint.Y)
+		VirtualInputManager:SendTouchEvent(ghostTapId, Enum.UserInputState.End.Value, targetPoint.X, targetPoint.Y)
 	end)
+end
+
+local function fireTouchTap(now, isClash)
+	local tt = getTouchTap(now)
+	
+	local ok = pcall(function()
+		if isClash then
+			-- 7 SENT UNTUK CLASH
+			if tt then
+				tt:Fire() tt:Fire() tt:Fire() tt:Fire()
+				tt:Fire() tt:Fire() tt:Fire()
+			end
+			
+			-- GHOST TAP 7X PER DETIK (0.14s interval)
+			if now - lastGhostTapTime >= 0.14 then
+				lastGhostTapTime = now
+				fireGhostTap()
+			end
+		else
+			-- 1 SENT UNTUK PARRY
+			if tt then
+				tt:Fire()
+			end
+		end
+	end)
+	
 	if not ok then
 		cachedTouchTap = nil
 		return false
@@ -501,7 +543,7 @@ local function sendSingleParry(ball, now, tapX, tapY, source)
 		end
 	end)
 
-	if fireTouchTap(now) then return true end
+	if fireTouchTap(now, false) then return true end
 	if tapX and tapY then
 		local cam = WS.CurrentCamera
 		if not cam or not isOverAnalog(tapX, tapY, cam.ViewportSize) then
@@ -514,7 +556,7 @@ local function sendSingleParry(ball, now, tapX, tapY, source)
 end
 
 local function triggerManualSpamStep(tapX, tapY, now)
-	if fireTouchTap(now) then return end
+	if fireTouchTap(now, true) then return end
 	if tapX and tapY then
 		local cam = WS.CurrentCamera
 		if not cam or not isOverAnalog(tapX, tapY, cam.ViewportSize) then
@@ -804,11 +846,11 @@ SettingsTab:CreateSlider({
 SettingsTab:CreateSlider({
 	Name = "Ball Search Rate", Range = {0.005, 0.15}, Increment = 0.001, Suffix = "s",
 	CurrentValue = 0.008, Flag = "BallSearchRateSlider",
-	Callback = function(Value) end -- Dummy, karena script pendek pakai 0.03 fixed
+	Callback = function(Value) end 
 })
 
 -- ==========================================
--- CLASH LOGIC (VERSI SIMPLE PANEER)
+-- CLASH LOGIC
 -- ==========================================
 local function isClashSituation(myPos, ballPos, ping)
 	local dynamicBallLimit = clashBallDistance + (ping * 40)
@@ -948,7 +990,7 @@ local function bind(ch)
 		end
 
 		-- ==========================================
-		-- PRIORITAS 1: AUTO CLASH (LOGIKA SIMPLE)
+		-- PRIORITAS 1: AUTO CLASH (7-SENT + GHOST TAP 7X/S)
 		-- ==========================================
 		if isClashSituation(myPos, bp, ping) then
 			hasParriedThisTurn = true
@@ -966,9 +1008,8 @@ local function bind(ch)
 			while spamAcc >= spamStep and sent < spamBurst do
 				spamAcc = spamAcc - spamStep
 				sent = sent + 1
-				fireTouchTap(now)
-				fireTouchTap(now)
-				fireTouchTap(now)
+				
+				fireTouchTap(now, true) -- Tembak 7-Sent + Ghost Tap
 			end
 			return
 		else
@@ -1006,14 +1047,3 @@ end
 
 refreshManualSpamUI()
 cleanupPhantomTrash()
-
--- Cek TouchTap
-task.spawn(function()
-	task.wait(2)
-	local tt = getTouchTap(os.clock())
-	if tt then
-		print("[PHANTOM] TouchTap OK:", tt:GetFullName(), "| Class:", tt.ClassName)
-	else
-		print("[PHANTOM] TouchTap TIDAK ketemu!")
-	end
-end)
