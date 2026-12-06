@@ -67,8 +67,8 @@ local DEBUG_PARRY = false
 -- AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.14)
 -- ==========================================
 local isClashEnabled = true
-local clashEnemyDistance = 50  
-local clashBallDistance = 10   -- Sesuai permintaanmu
+local clashEnemyDistance = 34  
+local clashBallDistance = 20   -- Sesuai permintaanmu
 local CLASH_BALL_LEAVE_RADIUS = 80
 local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
@@ -92,7 +92,7 @@ local lastGhostTapTime = 0
 -- ==========================================
 local isCustomSoundEnabled = true
 local customSoundId = "rbxassetid://136159508882086"
-local PARRY_VOLUME = 0.8                             
+local PARRY_VOLUME = 0.7                             
 
 local isRoundMusicEnabled = false                    
 local roundMusicId = "rbxassetid://5409360995"
