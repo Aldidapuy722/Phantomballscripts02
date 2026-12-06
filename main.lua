@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Final Fix Clash & Dark Force)
+-- LocalScript: Phantom Ball (Rayfield UI - Final Stable Clash)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -64,15 +64,15 @@ local SESSION_CLEANUP_INTERVAL = 30.0
 local DEBUG_PARRY = false
 
 -- ==========================================
--- AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.050)
+-- AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.14)
 -- ==========================================
 local isClashEnabled = true
-local clashEnemyDistance = 50  -- Diperlebar (Syarat Clash)
-local clashBallDistance = 35   -- DIPERLEBAR: Bola masuk radius 35 langsung Clash!
+local clashEnemyDistance = 50  
+local clashBallDistance = 10   -- Sesuai permintaanmu
 local CLASH_BALL_LEAVE_RADIUS = 80
 local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
-local spamBurst = 10             
+local spamBurst = 8               -- Diturunkan dari 10 ke 8
 local spamAcc = 0
 local spamLast = 0
 
@@ -517,8 +517,8 @@ local function fireTouchTap(now, isClash)
 				tt:Fire() tt:Fire() tt:Fire() tt:Fire()
 			end
 			
-			-- GHOST TAP 0.050 (20x per detik)
-			if now - lastGhostTapTime >= 0.050 then
+			-- GHOST TAP 0.14 (7x per detik - TITIK AMAN)
+			if now - lastGhostTapTime >= 0.14 then
 				lastGhostTapTime = now
 				fireGhostTap()
 			end
@@ -1029,7 +1029,7 @@ local function bind(ch)
 		end
 
 		-- ==========================================
-		-- PRIORITAS 1: AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.050)
+		-- PRIORITAS 1: AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.14)
 		-- ==========================================
 		if isClashSituation(myPos, bp, ping) then
 			hasParriedThisTurn = true
@@ -1086,14 +1086,3 @@ end
 
 refreshManualSpamUI()
 cleanupPhantomTrash()
-
--- Cek TouchTap
-task.spawn(function()
-	task.wait(2)
-	local tt = getTouchTap(os.clock())
-	if tt then
-		print("[PHANTOM] TouchTap OK:", tt:GetFullName(), "| Class:", tt.ClassName)
-	else
-		print("[PHANTOM] TouchTap TIDAK ketemu!")
-	end
-end)
