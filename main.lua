@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Protected Dark Force & Ultimate Turbo)
+-- LocalScript: Phantom Ball (Rayfield UI - Final Fix Clash & Dark Force)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -16,8 +16,8 @@ local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
 	Name = "Phantom Ball Menu",
-	LoadingTitle = "Loading..",
-	LoadingSubtitle = "Thanks Using My Script - By Haruto",
+	LoadingTitle = "Phantom Ball Automation",
+	LoadingSubtitle = "Thanks Using My Script",
 	ConfigurationSaving = {
 		Enabled = true,
 		FolderName = "PhantomBallConfigs",
@@ -64,15 +64,15 @@ local SESSION_CLEANUP_INTERVAL = 30.0
 local DEBUG_PARRY = false
 
 -- ==========================================
--- AUTO CLASH (7-SENT TOUCHTAP & 0.014 GHOST TAP)
+-- AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.050)
 -- ==========================================
 local isClashEnabled = true
-local clashEnemyDistance = 50  
-local clashBallDistance = 10   
+local clashEnemyDistance = 50  -- Diperlebar (Syarat Clash)
+local clashBallDistance = 35   -- DIPERLEBAR: Bola masuk radius 35 langsung Clash!
 local CLASH_BALL_LEAVE_RADIUS = 80
 local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
-local spamBurst = 8             
+local spamBurst = 10             
 local spamAcc = 0
 local spamLast = 0
 
@@ -511,14 +511,14 @@ local function fireTouchTap(now, isClash)
 	
 	local ok = pcall(function()
 		if isClash then
-			-- 7 SENT UNTUK CLASH
+			-- 8 SENT UNTUK CLASH
 			if tt then
 				tt:Fire() tt:Fire() tt:Fire() tt:Fire()
-				tt:Fire() tt:Fire() tt:Fire()
+				tt:Fire() tt:Fire() tt:Fire() tt:Fire()
 			end
 			
-			-- GHOST TAP 0.014 (20x per detik)
-			if now - lastGhostTapTime >= 0.014 then
+			-- GHOST TAP 0.050 (20x per detik)
+			if now - lastGhostTapTime >= 0.050 then
 				lastGhostTapTime = now
 				fireGhostTap()
 			end
@@ -1029,7 +1029,7 @@ local function bind(ch)
 		end
 
 		-- ==========================================
-		-- PRIORITAS 1: AUTO CLASH (TOUCHTAP 7-SENT + GHOST TAP 0.014)
+		-- PRIORITAS 1: AUTO CLASH (TOUCHTAP 8-SENT + GHOST TAP 0.050)
 		-- ==========================================
 		if isClashSituation(myPos, bp, ping) then
 			hasParriedThisTurn = true
@@ -1048,7 +1048,7 @@ local function bind(ch)
 				spamAcc = spamAcc - spamStep
 				sent = sent + 1
 				
-				fireTouchTap(now, true) -- Tembak 7-Sent + Ghost Tap
+				fireTouchTap(now, true) -- Tembak 8-Sent + Ghost Tap
 			end
 			return
 		else
@@ -1086,3 +1086,14 @@ end
 
 refreshManualSpamUI()
 cleanupPhantomTrash()
+
+-- Cek TouchTap
+task.spawn(function()
+	task.wait(2)
+	local tt = getTouchTap(os.clock())
+	if tt then
+		print("[PHANTOM] TouchTap OK:", tt:GetFullName(), "| Class:", tt.ClassName)
+	else
+		print("[PHANTOM] TouchTap TIDAK ketemu!")
+	end
+end)
