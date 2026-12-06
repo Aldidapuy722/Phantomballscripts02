@@ -1,4 +1,4 @@
--- LocalScript: Phantom Ball (Rayfield UI - Ultimate 7-Sent & 7x Ghost Tap)
+-- LocalScript: Phantom Ball (Rayfield UI - Protected Dark Force & Ultimate Turbo)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -16,8 +16,8 @@ local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
 
 local Window = Rayfield:CreateWindow({
 	Name = "Phantom Ball Menu",
-	LoadingTitle = "Phantom Ball Automation",
-	LoadingSubtitle = "Thanks Using My Script",
+	LoadingTitle = "Loading..",
+	LoadingSubtitle = "Thanks Using My Script - By Haruto",
 	ConfigurationSaving = {
 		Enabled = true,
 		FolderName = "PhantomBallConfigs",
@@ -29,6 +29,21 @@ local Window = Rayfield:CreateWindow({
 local MainTab = Window:CreateTab("Main", 4483362458)
 local ClashLookTab = Window:CreateTab("Enemy Lock When Clashing", 4483362458)
 local SettingsTab = Window:CreateTab("Settings", 4483362458)
+
+-- ==========================================
+-- FUNGSI PELINDUNG DARK FORCE
+-- ==========================================
+local function isDarkForce(obj)
+	local current = obj
+	while current and current ~= WS and current ~= game do
+		local nameLower = current.Name:lower()
+		if nameLower:find("darkforce") or nameLower:find("dark force") or nameLower:find("dark_force") then
+			return true
+		end
+		current = current.Parent
+	end
+	return false
+end
 
 -- ==========================================
 -- AUTO PARRY (STRICT ANTI-DOUBLE)
@@ -49,15 +64,15 @@ local SESSION_CLEANUP_INTERVAL = 30.0
 local DEBUG_PARRY = false
 
 -- ==========================================
--- AUTO CLASH (7-SENT TOUCHTAP & 7X GHOST TAP)
+-- AUTO CLASH (7-SENT TOUCHTAP & 0.014 GHOST TAP)
 -- ==========================================
 local isClashEnabled = true
-local clashEnemyDistance = 24
-local clashBallDistance = 28
+local clashEnemyDistance = 50  
+local clashBallDistance = 10   
 local CLASH_BALL_LEAVE_RADIUS = 80
 local spamStepRate = 120         
 local spamStep = 1 / spamStepRate
-local spamBurst = 10             
+local spamBurst = 8             
 local spamAcc = 0
 local spamLast = 0
 
@@ -311,7 +326,7 @@ local function updateParryRing(char, root, rootPos, speed)
 end
 
 -- ==========================================
--- FPS BOOSTER
+-- FPS BOOSTER (DENGAN PELINDUNG DARK FORCE)
 -- ==========================================
 local function destroyExplosionObject(obj)
 	if obj and obj:IsA("Explosion") then
@@ -338,19 +353,43 @@ local function applyFpsBooster(enable)
 		end)
 		pcall(function()
 			for _, obj in ipairs(WS:GetDescendants()) do
+				-- JIKA DARK FORCE, LEWATI (JANGAN DIHAPUS)
+				if isDarkForce(obj) then
+					continue
+				end
+
 				if obj:IsA("Explosion") then
 					destroyExplosionObject(obj)
 				elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") then
 					obj.Enabled = false
+					pcall(function() obj:Destroy() end)
 				elseif obj:IsA("BasePart") and obj ~= parryRingPart then
+					if not obj:FindFirstAncestorOfClass("Humanoid") and obj.Name ~= "GameBall" and obj.Name ~= "Ball" then
+						local nameLower = obj.Name:lower()
+						if nameLower:find("aura") or nameLower:find("effect") or nameLower:find("fx") or nameLower:find("particle") then
+							obj.Transparency = 1
+							pcall(function() obj:Destroy() end)
+						end
+					end
 					obj.CastShadow = false
 				end
 			end
 		end)
 		if not explosionWatcherConn then
 			explosionWatcherConn = WS.DescendantAdded:Connect(function(desc)
-				if isFpsBoosterEnabled and desc:IsA("Explosion") then
-					destroyExplosionObject(desc)
+				if isFpsBoosterEnabled and not isDarkForce(desc) then
+					if desc:IsA("Explosion") then
+						destroyExplosionObject(desc)
+					elseif desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") then
+						desc.Enabled = false
+						pcall(function() desc:Destroy() end)
+					elseif desc:IsA("BasePart") then
+						local nameLower = desc.Name:lower()
+						if nameLower:find("aura") or nameLower:find("effect") or nameLower:find("fx") then
+							desc.Transparency = 1
+							pcall(function() desc:Destroy() end)
+						end
+					end
 				end
 			end)
 		end
@@ -478,8 +517,8 @@ local function fireTouchTap(now, isClash)
 				tt:Fire() tt:Fire() tt:Fire()
 			end
 			
-			-- GHOST TAP 7X PER DETIK (0.14s interval)
-			if now - lastGhostTapTime >= 0.14 then
+			-- GHOST TAP 0.014 (20x per detik)
+			if now - lastGhostTapTime >= 0.014 then
 				lastGhostTapTime = now
 				fireGhostTap()
 			end
@@ -990,7 +1029,7 @@ local function bind(ch)
 		end
 
 		-- ==========================================
-		-- PRIORITAS 1: AUTO CLASH (7-SENT + GHOST TAP 7X/S)
+		-- PRIORITAS 1: AUTO CLASH (TOUCHTAP 7-SENT + GHOST TAP 0.014)
 		-- ==========================================
 		if isClashSituation(myPos, bp, ping) then
 			hasParriedThisTurn = true
